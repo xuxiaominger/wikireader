@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="zh-CN" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>WikiReader — 维基百科风格的离线 EPUB 阅读器</title>
+<link rel="stylesheet" href="src/reader.css">
+</head>
+<body class="skin-vector-2022 reader-body">
+<a class="mw-jump-link" href="#mw-content-text">跳到正文</a>
+
+<!-- ══════════════ Vector 2022 头部 ══════════════ -->
+<header class="vector-header" id="vector-header">
+  <div class="vector-header-start">
+    <button class="vector-menu-button" id="btn-menu" type="button" aria-label="打开主菜单" aria-expanded="false">
+      <span class="vector-icon"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M1 3h18v2H1zm0 6h18v2H1zm0 6h18v2H1z" fill="currentColor"/></svg></span>
+    </button>
+    <a class="mw-logo" href="#top" id="brand-link" aria-label="WikiReader">
+      <span class="mw-logo-icon"><img src="assets-wiki-globe.png" alt="" width="50" height="50"></span>
+      <span class="mw-logo-container">
+        <span class="mw-logo-wordmark">WIKI<span class="mw-logo-puzzle">READER</span></span>
+        <span class="mw-logo-tagline">25 years of the free encyclopedia</span>
+      </span>
+    </a>
+  </div>
+  <div class="vector-header-center">
+    <form class="vector-search-box" id="search-form" role="search" onsubmit="return false">
+      <div class="vector-typeahead-search">
+        <input class="vector-search-input" id="search-input" type="search" autocomplete="off" placeholder="Search Wikipedia" aria-label="Search Wikipedia">
+        <button class="vector-search-submit" type="button" id="search-btn">Search</button>
+      </div>
+      <div class="vector-search-results" id="search-results" hidden></div>
+    </form>
+  </div>
+  <div class="vector-header-end">
+    <a class="vector-user-link" href="#" id="btn-toc-top">Contents</a>
+    <a class="vector-user-link" href="#" id="btn-library-top">Library</a>
+    <a class="vector-user-link" href="#" id="btn-theme-top">Dark</a>
+  </div>
+</header>
+
+<!-- ══════════════ 顶部条（标签 + 操作） ══════════════ -->
+<div class="vector-sticky-header" id="vector-sticky-header">
+  <div class="vector-sticky-left">
+    <span class="vector-sticky-title" id="sticky-title">WikiReader</span>
+  </div>
+  <div class="vector-sticky-tabs">
+    <a href="#mw-content-text" class="vector-sticky-tab is-active" id="tab-article">Article</a>
+    <a href="#" class="vector-sticky-tab" id="tab-talk">Talk</a>
+  </div>
+  <div class="vector-sticky-actions">
+    <a href="#" class="vector-action" id="btn-edit">Edit</a>
+    <a href="#" class="vector-action" id="btn-history">View history</a>
+    <a href="#" class="vector-action" id="btn-bookmark">Bookmark</a>
+  </div>
+</div>
+
+<div class="mw-page-container">
+  <!-- ══════════════ 左侧：主菜单 / 目录 ══════════════ -->
+  <aside class="vector-main-menu" id="sidebar" aria-label="目录">
+    <div class="vector-main-menu-title">Contents</div>
+    <nav class="vector-toc" id="toc" aria-label="Table of contents"></nav>
+    <div class="vector-menu-block">
+      <div class="vector-menu-heading">Tools</div>
+      <ul class="vector-menu-list">
+        <li><label class="vector-menu-file" for="file-input-menu">Open EPUB…<input class="wiki-file-input" id="file-input-menu" type="file" accept=".epub,application/epub+zip"></label></li>
+        <li><a href="#" id="menu-demo">Load sample book</a></li>
+        <li><a href="#" id="menu-download">Download self-contained HTML</a></li>
+        <li><a href="#" id="menu-print">Print / Save as PDF</a></li>
+      </ul>
+    </div>
+    <div class="vector-menu-block">
+      <div class="vector-menu-heading">Appearance</div>
+      <div class="vector-appearance-row"><span>Text</span>
+        <div class="vector-radio-group" id="font-size-group">
+          <button type="button" data-size="small">Small</button>
+          <button type="button" data-size="standard" class="is-on">Standard</button>
+          <button type="button" data-size="large">Large</button>
+        </div>
+      </div>
+      <div class="vector-appearance-row"><span>Width</span>
+        <div class="vector-radio-group" id="width-group">
+          <button type="button" data-width="standard" class="is-on">Standard</button>
+          <button type="button" data-width="wide">Wide</button>
+        </div>
+      </div>
+      <div class="vector-appearance-row"><span>Color</span>
+        <div class="vector-radio-group" id="theme-group">
+          <button type="button" data-theme="light">Light</button>
+          <button type="button" data-theme="dark" class="is-on">Dark</button>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ══════════════ 右侧：Appearance 面板 ══════════════ -->
+  <aside class="vector-appearance-panel" id="appearance-panel" aria-label="Appearance">
+    <div class="vector-appearance-title">Appearance <button type="button" class="vector-hide" id="appearance-hide">hide</button></div>
+    <div class="vector-appearance-row"><span>Text</span>
+      <div class="vector-radio-group" id="font-size-group-2">
+        <button type="button" data-size="small">Small</button>
+        <button type="button" data-size="standard" class="is-on">Standard</button>
+        <button type="button" data-size="large">Large</button>
+      </div>
+    </div>
+    <div class="vector-appearance-row"><span>Width</span>
+      <div class="vector-radio-group" id="width-group-2">
+        <button type="button" data-width="standard" class="is-on">Standard</button>
+        <button type="button" data-width="wide">Wide</button>
+      </div>
+    </div>
+    <div class="vector-appearance-row"><span>Color</span>
+      <div class="vector-radio-group" id="theme-group-2">
+        <button type="button" data-theme="light">Light</button>
+        <button type="button" data-theme="dark" class="is-on">Dark</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ══════════════ 主内容 ══════════════ -->
+  <main class="mw-main-container" id="main">
+    <div class="mw-content-header">
+      <div class="mw-content-heading">
+        <h1 class="firstHeading" id="firstHeading"><span class="mw-page-title-main" id="page-title">WikiReader</span></h1>
+        <div class="mw-content-subtitle" id="page-subtitle">From Wikipedia, the free encyclopedia</div>
+      </div>
+      <div class="mw-content-languages"><span>38 languages</span></div>
+    </div>
+
+    <div class="mw-content-tabs">
+      <div class="mw-content-tabs-left">
+        <a href="#mw-content-text" class="mw-tab is-active" id="tab-article-2">Article</a>
+        <a href="#" class="mw-tab" id="tab-talk-2">Talk</a>
+      </div>
+      <div class="mw-content-tabs-right">
+        <a href="#" class="mw-tab" id="tab-read">Read</a>
+        <a href="#" class="mw-tab" id="tab-edit-2">Edit</a>
+        <a href="#" class="mw-tab" id="tab-history-2">View history</a>
+        <a href="#" class="mw-tab" id="tab-tools">Tools</a>
+      </div>
+    </div>
+
+    <!-- 欢迎屏：未打开书籍 -->
+    <section class="wiki-welcome" id="welcome">
+      <div class="wiki-welcome-hatnote">From the free encyclopedia</div>
+      <h2 class="wiki-welcome-title">WikiReader</h2>
+      <p class="wiki-welcome-lede">A Wikipedia-skinned, fully offline EPUB reader. One book, one continuous article — scroll from cover to cover, no pagination.</p>
+      <div class="wiki-welcome-actions">
+        <label class="wiki-button wiki-button-primary wiki-file-button" for="file-input-welcome" id="welcome-open-label">
+          <span class="wiki-file-button-icon" aria-hidden="true">📂</span>
+          <span>Choose an EPUB → convert &amp; read</span>
+          <input class="wiki-file-input" id="file-input-welcome" type="file" accept=".epub,application/epub+zip">
+        </label>
+        <button type="button" class="wiki-button" id="welcome-demo">Load sample book</button>
+      </div>
+      <div class="wiki-welcome-builtin" id="welcome-builtin">
+        <div class="wiki-welcome-builtin-title">Built-in books <span>· 已内置，断网可读</span></div>
+        <ul class="wiki-builtin-list">
+          <li><a href="new-yorker-2026-12-21-wikireader-offline.html">The New Yorker · 2026-12-21</a><small>33 chapters · 45 illustrations</small></li>
+          <li><a href="alice-wikireader-offline.html">Alice’s Adventures in Wonderland</a><small>12 chapters · Lewis Carroll</small></li>
+          <li><a href="lunyu-calibre-wikireader.html">論語</a><small>20 chapters · 學而第一 … 堯曰第二十</small></li>
+        </ul>
+      </div>
+      <noscript><p class="wiki-noscript">需要启用 JavaScript 才能在浏览器本地解析 EPUB。</p></noscript>
+      <div class="wiki-welcome-note">Choose or drop an <code>.epub</code> file anywhere on this page, or paste it with <kbd>Ctrl</kbd>+<kbd>V</kbd>. It is converted <b>right here in your browser — no server, no network</b> — into a single readable article. Then save it as a self-contained offline HTML with one tap.</div>
+      <div class="wiki-welcome-features">
+        <div class="wiki-feature"><div class="wiki-feature-icon">📖</div><div><b>Single continuous scroll</b><div>Chapters flow like sections of one Wikipedia article. Never turn a page.</div></div></div>
+        <div class="wiki-feature"><div class="wiki-feature-icon">🌙</div><div><b>Vector 2022 look</b><div>Dark mode, serif body, sticky tabs, contents rail, Appearance controls — all local.</div></div></div>
+        <div class="wiki-feature"><div class="wiki-feature-icon">📴</div><div><b>Offline by design</b><div>Everything is inlined into one HTML file. Read in Chrome with no network.</div></div></div>
+      </div>
+      <div class="wiki-welcome-stats" id="welcome-stats" hidden></div>
+    </section>
+
+    <!-- 正文 -->
+    <div class="mw-body" id="mw-body" hidden>
+      <div class="convert-banner" id="convert-banner" hidden>
+        <div class="convert-banner-text"><b>Converted offline.</b> <span id="convert-banner-info"></span></div>
+        <div class="convert-banner-actions">
+          <button type="button" class="wiki-button wiki-button-primary" id="btn-save-offline">Save offline HTML</button>
+          <label class="wiki-button wiki-file-button" for="file-input-another">Convert another EPUB<input class="wiki-file-input" id="file-input-another" type="file" accept=".epub,application/epub+zip"></label>
+        </div>
+      </div>
+      <div class="mw-content-ltr mw-parser-output" id="mw-content-text" lang="en" dir="ltr">
+        <div class="book-meta-strip" id="book-meta-strip"></div>
+        <div class="book-content" id="book-content"></div>
+      </div>
+      <div class="printfooter" id="printfooter"></div>
+    </div>
+  </main>
+
+  <!-- 右侧目录浮层（移动端/宽屏） -->
+  <aside class="vector-toc-panel" id="toc-panel" hidden>
+    <div class="vector-appearance-title">Contents <button type="button" class="vector-hide" id="toc-hide">hide</button></div>
+    <div class="vector-toc" id="toc-panel-list"></div>
+  </aside>
+</div>
+
+<footer class="vector-footer">
+  <div class="vector-footer-inner">
+    <div>WikiReader — an offline, Wikipedia-style EPUB reader. Interface inspired by the open-source Vector 2022 skin; reading content belongs to its respective authors.</div>
+    <div class="vector-footer-links"><a href="#" id="footer-top">Back to top</a> · <span id="footer-book">No book loaded</span></div>
+  </div>
+</footer>
+
+<input type="file" id="bookmark-import" accept=".json,application/json" hidden>
+<div class="wiki-drop-overlay" id="drop-overlay" hidden><div>Drop EPUB to open</div></div>
+<div class="wiki-toast" id="toast" role="status" aria-live="polite" hidden></div>
+<div class="wiki-modal-backdrop" id="modal-backdrop" hidden>
+  <div class="wiki-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="wiki-modal-head"><h3 id="modal-title">Library</h3><button type="button" class="wiki-modal-close" id="modal-close" aria-label="Close">×</button></div>
+    <div class="wiki-modal-body" id="modal-body"></div>
+  </div>
+</div>
+
+<script src="vendor/jszip.min.js"></script>
+<script src="src/reader.js"></script>
+</body>
+</html>

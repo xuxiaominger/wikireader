@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+calibre-out/
+.DS_Store
+android/build/
+android/keystore/
+node_modules/
