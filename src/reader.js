@@ -46,13 +46,14 @@
           bridge.finishSave();
         } catch (e) { toast("保存失败：" + (e && e.message ? e.message : e), 5000); }
       }).catch((e) => toast("保存失败：" + (e && e.message ? e.message : e), 5000));
-      return;
+      return true;
     }
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url; a.download = filename;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 15000);
+    return false;
   }
 
   function hashString(s) {
@@ -802,7 +803,7 @@
       const html = "<!DOCTYPE html>\n" + doc.outerHTML;
       const blob = new Blob([html], { type: "text/html;charset=utf-8" });
       const safe = (data_title(current.data.meta.title) || "book") + "-wikireader-offline.html";
-      downloadBlob(blob, safe);
+      if (downloadBlob(blob, safe) === true) return; // Android app bridge saved it
       const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
       toast((mobile ? "已生成离线 HTML 文件：" : "已下载单文件离线版：") + safe + "（" + fmtBytes(blob.size) + "）" + (mobile ? " — 若浏览器未自动下载，请到「下载」中查看，用 Chrome 打开即可离线阅读" : ""), 6500);
     } catch (err) {

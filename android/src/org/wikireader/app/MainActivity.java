@@ -94,8 +94,10 @@ public class MainActivity extends Activity {
         s.setBuiltInZoomControls(false);
         s.setDisplayZoomControls(false);
         s.setMediaPlaybackRequiresUserGesture(true);
-        // we only ever talk to our own virtual origin + user-opened external links
-        s.setBlockNetworkImage(true);
+        // Everything is served from assets via the virtual origin; do NOT block
+        // "network" loads (blob: page images would be blocked too). Outgoing
+        // links are opened in the system browser and never load in this WebView.
+        s.setBlockNetworkImage(false);
         s.setBlockNetworkLoads(false);
 
         web.addJavascriptInterface(new Bridge(), "WikiReaderAndroid");
@@ -104,8 +106,20 @@ public class MainActivity extends Activity {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 Uri u = request.getUrl();
-                if (u != null && "wikireader.local".equals(u.getHost())) {
+                // Only our virtual HTTPS origin is served from assets. blob: /
+                // data: URLs (page images, exported books) must fall through to
+                // the WebView's own loader, otherwise covers get a 404.
+                if (u == null) return null;
+                String scheme = u.getScheme() == null ? "" : u.getScheme();
+                if ("https".equals(scheme) && "wikireader.local".equals(u.getHost())) {
                     return serveLocal(u.getPath());
+                }
+                // Never contact the internet from inside the app: blocker for
+                // any stray subresource. (blob:/data: are handled by WebView.)
+                if (scheme.startsWith("http")) {
+                    return new WebResourceResponse("text/plain", "utf-8", 403, "Blocked",
+                            new HashMap<String, String>(),
+                            new ByteArrayInputStream(new byte[0]));
                 }
                 return null;
             }
