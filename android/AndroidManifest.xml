@@ -6,6 +6,10 @@
 
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
 
+    <!-- WebView refuses to load https://wikireader.local unless the app holds
+         INTERNET; all "network" responses are intercepted locally from assets. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"

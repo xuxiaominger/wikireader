@@ -657,7 +657,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
           const mime = head.split(";")[0] || "application/octet-stream";
           const b64 = dataUrl.slice(comma + 1);
           bridge.beginSave(filename, mime);
-          const CHUNK = 512 * 1024;                          // multiple of 4 for base64
+          const CHUNK = 256 * 1024;                          // multiple of 4 for base64
           for (let i = 0; i < b64.length; i += CHUNK) bridge.appendChunk(b64.slice(i, i + CHUNK));
           bridge.finishSave();
         } catch (e) { toast("保存失败：" + (e && e.message ? e.message : e), 5000); }
