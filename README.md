@@ -176,3 +176,21 @@ ANDROID_SDK_ROOT=~/android-sdk ./make-apk.sh
 `apksigner verify`（v2/v3 通过）、用 Chrome + 注入 `window.WikiReaderAndroid` 桩验证
 「打开 EPUB → 33 章/14 章渲染 → Save offline HTML 经桥接分块写出并重新离线打开」，
 以及手机 390×844 视口下转换器首页无横向溢出（`shots/50-apk-welcome.png`）。
+
+### 真机验证（小米 24069RA21C，Android 16，USB 安装）
+
+- `adb install -r dist/WikiReader-1.0.0.apk` 安装成功（需在手机上点进 MIUI 的「USB 安装提示 → 继续安装」）。
+- 启动 App：显示内置书单（The New Yorker 2026-12-21 / Alice / 論語），`assets/www/index.html` 经
+  `https://wikireader.local/` 虚拟源加载，0 个外网请求。
+- 点「The New Yorker」→ 33 章、封面与信息框正常；点「Choose an EPUB」→ 系统「安全访问」文件选择器 →
+  选 `pg11-images.epub` → 14 章、Converted offline 横幅出现；「Convert another EPUB」再次选书
+  （《左传》）→ 38 章、1.2 MB，正文正常渲染。
+- 点「Save offline HTML」→ 弹出保存成功提示；`adb shell ls /sdcard/Download/WikiReader/` 实际生成
+  `Alice's Adventures in Wonderland-wikireader-offline.html`（690,627 字节），拉回后在断网 Chrome 中
+  重新打开为 14 章，无页面错误。
+- 截图：`shots/60-apk-phone-welcome.png`、`61-apk-phone-newyorker.png`、`62-apk-phone-toc.png`、
+  `63-apk-phone-alice-picked.png`、`64-apk-phone-saved.png`、`65-apk-phone-zuozhuan.png`。
+
+> 真机验证后还修了两个问题并重新发布 APK（`sha256 4c3097e7…`）：WebView 拦截只作用于
+> `https://wikireader.local`、不再误拦 `blob:` 图片；`Save offline HTML` 在 App 内只走桥接一次、
+> 不再同时触发浏览器下载提示。
