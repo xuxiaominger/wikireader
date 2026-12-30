@@ -29,21 +29,27 @@ rm -rf build && mkdir -p build/gen build/obj build/dex
 "$JAVA_BIN/javac" --release 8 -classpath "$AJAR" -d build/obj $(find build/gen src -name "*.java") 2>&1 | grep -v -E "^(warning|Note):" || true
 "$BT/d8" --release --min-api 24 --lib "$AJAR" --output build/dex $(find build/obj -name "*.class")
 
-# 3b) signing keystore (generate once if absent)
-if [ ! -f keystore/wikireader.keystore ]; then
-  mkdir -p keystore
-  "$JAVA_BIN/keytool" -genkeypair -keystore keystore/wikireader.keystore -alias wikireader \
-    -keyalg RSA -keysize 2048 -validity 10000 -storepass wikireader123 -keypass wikireader123 \
+# 3b) signing keystore: use keystore/wikireader.keystore if present (same key =
+#     in-place upgrade over older installs); otherwise generate a fresh one.
+#     Override with KEYSTORE=/path KS_ALIAS=alias KS_PASS=pass KEY_PASS=pass.
+KEYSTORE="${KEYSTORE:-keystore/wikireader.keystore}"
+KS_ALIAS="${KS_ALIAS:-wikireader}"
+KS_PASS="${KS_PASS:-wikireader123}"
+KEY_PASS="${KEY_PASS:-wikireader123}"
+if [ ! -f "$KEYSTORE" ]; then
+  mkdir -p "$(dirname "$KEYSTORE")"
+  "$JAVA_BIN/keytool" -genkeypair -keystore "$KEYSTORE" -alias "$KS_ALIAS" \
+    -keyalg RSA -keysize 2048 -validity 10000 -storepass "$KS_PASS" -keypass "$KEY_PASS" \
     -dname "CN=WikiReader, OU=WikiReader, O=WikiReader, L=Singapore, S=Singapore, C=SG" >/dev/null 2>&1
-  echo "generated keystore/wikireader.keystore (demo signing key)"
+  echo "generated $KEYSTORE (demo signing key)"
 fi
 
 # 4) add classes.dex, zipalign, sign
 cp build/resources.apk build/app-unaligned.apk
 ( cd build && zip -q -j app-unaligned.apk dex/classes.dex )
 "$BT/zipalign" -f -p 4 build/app-unaligned.apk build/app-aligned.apk
-"$BT/apksigner" sign --ks keystore/wikireader.keystore --ks-key-alias wikireader \
-  --ks-pass pass:wikireader123 --key-pass pass:wikireader123 \
-  --out build/WikiReader-1.0.0.apk build/app-aligned.apk 2>/dev/null
-"$BT/apksigner" verify --verbose build/WikiReader-1.0.0.apk 2>/dev/null | head -6
-ls -la build/WikiReader-1.0.0.apk
+"$BT/apksigner" sign --ks "$KEYSTORE" --ks-key-alias "$KS_ALIAS" \
+  --ks-pass "pass:$KS_PASS" --key-pass "pass:$KEY_PASS" \
+  --out build/WikiReader-1.0.1.apk build/app-aligned.apk 2>/dev/null
+"$BT/apksigner" verify --verbose build/WikiReader-1.0.1.apk 2>/dev/null | head -6
+ls -la build/WikiReader-1.0.1.apk

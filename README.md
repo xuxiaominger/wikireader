@@ -21,17 +21,17 @@
 
 | 文件 | 说明 |
 |---|---|
-| [**WikiReader-1.0.0.apk**](https://github.com/xuxiaominger/wikireader/releases/download/v1.0.0/WikiReader-1.0.0.apk)（7.2 MB） | Android App（Android 7.0+，minSdk 24）；内置 New Yorker 2026-12-21、Alice、論語 + 离线转换器 |
+| [**WikiReader-1.0.1.apk**](https://github.com/xuxiaominger/wikireader/releases/download/v1.0.1/WikiReader-1.0.1.apk)（7.2 MB） | Android App（Android 7.0+，minSdk 24）；内置 New Yorker 2026-12-21、Alice、論語 + 离线转换器 |
 | [new-yorker-2026-12-21-wikireader-offline.html](dist/new-yorker-2026-12-21-wikireader-offline.html)（9.2 MB） | The New Yorker 2026-12-21：33 章 / 45 张插图，单文件离线 |
 | [alice-wikireader-offline.html](dist/alice-wikireader-offline.html) | Alice's Adventures in Wonderland：12 章 |
 | [lunyu-calibre-wikireader.html](dist/lunyu-calibre-wikireader.html) | 論語：20 章（學而第一 … 堯曰第二十） |
 | [wikireader-app.html](dist/wikireader-app.html) | 空白转换器/阅读器：打开任意 EPUB，浏览器内离线转换为维基风格长文 |
 
-APK SHA-256：`4c3097e7f24608012838697f41aafe972a1a175156c1d981e378b63466ff4cc6`
+APK SHA-256：`91cb28f75d7cb6f84b38e41ae4aa6fcf77ade2d2f6511c31c38a1d73f8335a8e`
 
 ## Android App 怎么用
 
-1. 手机浏览器打开 [Release 页](https://github.com/xuxiaominger/wikireader/releases/tag/v1.0.0)，下载 `WikiReader-1.0.0.apk`；
+1. 手机浏览器打开 [Release 页](https://github.com/xuxiaominger/wikireader/releases/tag/v1.0.1)，下载 `WikiReader-1.0.1.apk`；已装过 1.0.0 可直接覆盖升级（同一签名）。
    允许「安装未知来源应用」后安装（小米等机型需在弹窗点「继续安装」）。
 2. 打开 App，首页直接列出三本内置书：**The New Yorker · 2026-12-21**、**Alice's Adventures in Wonderland**、**論語**，点开即读。
 3. 点 **📂 Choose an EPUB → convert & read** 从手机文件管理器选一本 `.epub`（系统 `ACTION_OPEN_DOCUMENT`），
@@ -51,6 +51,23 @@ APK SHA-256：`4c3097e7f24608012838697f41aafe972a1a175156c1d981e378b63466ff4cc6`
 1. 打开 `dist/wikireader-app.html`（或任意一本 `dist/*-wikireader-offline.html`）。
 2. 点 **Choose an EPUB → convert & read**，选文件（也支持拖拽 / 粘贴）。
 3. 点 **Save offline HTML** 导出单个自包含 HTML；断网双击即可从头读到尾。
+
+### Mac 端服务（Calibre 网页转换）
+
+```bash
+cd wiki-reader
+./start-calibre-server.command          # 或双击 Finder 里的 start-calibre-server.command
+# 本机：http://127.0.0.1:8788/   手机同 Wi-Fi：http://<Mac 局域网 IP>:8788/
+```
+
+- 启动脚本会在 `/Users/<你>/.pyenv/versions/*/bin/python3`、PATH 里的 python3、项目 `.venv` 中找**已装 beautifulsoup4 + lxml** 的解释器；
+  都找不到会自动建 `.venv` 并 `pip install beautifulsoup4 lxml`（只有这一步需要网络）。
+- 之所以必须这样：**Finder 双击 `.command` 时 PATH 只有 `/usr/bin:/bin`**，系统 Python 3.9 没有 bs4，旧脚本 `exec python3 calibre_server.py`
+  会直接 `ModuleNotFoundError: No module named 'bs4'` 退出——这就是「Mac 端不能用了」。
+- 已安装 LaunchAgent（`~/Library/LaunchAgents/local.wikireader.calibre-server.plist`）：开机自动启动，退出/崩溃会自动拉起，日志在
+  `~/Library/Logs/WikiReader/launchd.{out,err}.log`。手动查看：`launchctl print gui/$(id -u)/local.wikireader.calibre-server`。
+- 手动重启：`launchctl kickstart -k gui/$(id -u)/local.wikireader.calibre-server`。
+- 如果 8788 上的旧服务是自己手动启动的（不是 launchd 管的），新脚本会自动 `lsof` 找到占用者并停掉再启动。
 
 ### Calibre 高保真转换（桌面，可选）
 
@@ -99,6 +116,23 @@ wiki-reader/
   《左传》38 章正常；`Save offline HTML` 实际写出 `Download/WikiReader/Alice's Adventures in Wonderland-wikireader-offline.html`
   （690,627 字节），拉回后在断网 Chrome 中重开为 14 章，0 错误。
 - `apksigner verify`：v2/v3 通过；`aapt2 dump badging`：`org.wikireader.app`、minSdk 24、label WikiReader。
+
+## 更新记录
+
+### 2026-12-30 — Mac 端修复（启动 + 导出图片）
+
+- `start-calibre-server.command` 重写：Finder 双击时 PATH 只有 `/usr/bin:/bin`，旧脚本会用到没有 `bs4/lxml` 的系统 Python 3.9 而直接报
+  `ModuleNotFoundError: No module named 'bs4'`。新脚本按 `.venv` → pyenv → PATH python3 的顺序找装了依赖的解释器，都没有就自动建 `.venv` 并安装；
+  会先停掉占用 8788 的旧实例，等端口监听后再退出并把日志写到 `~/Library/Logs/WikiReader/server.log`。
+- 新增 LaunchAgent `~/Library/LaunchAgents/local.wikireader.calibre-server.plist`：开机自启、崩溃自动拉起（`launchctl kickstart -k gui/$(id -u)/local.wikireader.calibre-server` 可手动重启）。
+- `src/reader.js` 修了三个导出问题：
+  1. `wikiimg:` 导出正则的字符类里把空白转义 `\s` 误写成了「反斜杠 + 反斜杠 + s」，结果字符类变成了「反斜杠 或 字母 s」，任何含 `s` 的图片路径（如 `images%2FMap_1.jpg`）都在 `s` 处被截断；
+     改成单个反斜杠的 `\s` 后路径完整。
+  2. 懒加载的图片若从未滚动到视口，`imageData` 缓存为空；导出前现在会用 `imageDataUrl()` 把全书中所有被引用的图片读成 data URL。
+  3. XHTML 解析得到的 `tagName` 是小写（`img`/`li`），比较统一用 `String(tagName).toUpperCase()`。
+- 实测：用户导出的《The Narrow Corridor》（56 章 / 187 目录项）原本 50 张图里 49 张 `src` 为空；修复后重新导出 48.3 MB，
+  断网 Chrome 中 51 张图（含封面）全部 `naturalWidth > 0`、0 页面错误、0 非本地请求。已替换 `~/Downloads/The Narrow Corridor-wikireader-offline.html`。
+- 内置三本离线书与 Android APK 均已用新阅读器壳重建；Android 版本升至 **1.0.1**（versionCode 2，同签名可直接覆盖 1.0.0）。
 
 ## 说明与限制
 

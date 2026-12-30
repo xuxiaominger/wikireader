@@ -290,8 +290,8 @@
           const tocNav = navs.find((n) => /toc/i.test(n.getAttribute("epub:type") || n.getAttribute("type") || "")) || navs[0];
           if (tocNav) {
             const walkList = (ol, depth) => {
-              for (const li of Array.from(ol.children).filter((c) => c.tagName === "LI")) {
-                const a = Array.from(li.children).find((c) => c.tagName === "A" || c.tagName === "SPAN");
+              for (const li of Array.from(ol.children).filter((c) => String(c.tagName).toUpperCase() === "LI")) {
+                const a = Array.from(li.children).find((c) => { const t = String(c.tagName).toUpperCase(); return t === "A" || t === "SPAN"; });
                 if (a) {
                   const label = norm(a.textContent);
                   const href = a.getAttribute("href") || "";
@@ -300,7 +300,7 @@
                     toc.push({ label, path: resolveFrom(navItem.path, path), frag, depth });
                   }
                 }
-                for (const child of Array.from(li.children).filter((c) => c.tagName === "OL" || c.tagName === "UL")) walkList(child, depth + 1);
+                for (const child of Array.from(li.children).filter((c) => { const t = String(c.tagName).toUpperCase(); return t === "OL" || t === "UL"; })) walkList(child, depth + 1);
               }
             };
             const firstList = tocNav.querySelector("ol, ul");
@@ -364,7 +364,7 @@
         if (!attr) continue;
         if (/^data:/.test(attr) || isExternalHref(attr)) continue;
         const resolved = resolveFrom(item.path, attr);
-        if (el.tagName === "IMG") {
+        if (String(el.tagName).toUpperCase() === "IMG") {
           el.setAttribute("src", "wikiimg:" + encodeURIComponent(resolved));
           el.removeAttribute("srcset");
         } else {
@@ -441,6 +441,9 @@
     return {
       meta, chapters, toc: tocEntries,
       imageUrls, imageData, usedImages, coverPath, coverUrl, coverData,
+      // lazily read + cache any image as a data: URL (used by export for
+      // images that were never scrolled into view during reading)
+      imageDataUrl,
       fileName: fileName || "", size: arrayBuffer.byteLength,
     };
   }
@@ -453,12 +456,15 @@
 
   function resolveImages(root, data) {
     root.querySelectorAll("img[src^='wikiimg:'], image[href^='wikiimg:'], source[src^='wikiimg:']").forEach((el) => {
-      const attr = el.tagName === "IMG" || el.tagName === "SOURCE" ? "src" : "href";
-      const raw = el.getAttribute(attr);
+      const tag = String(el.tagName).toUpperCase();
+      const attr = tag === "IMG" || tag === "SOURCE" ? "src" : "href";
+      const raw = el.getAttribute(attr) || el.getAttribute("href") || "";
       const path = decodeURIComponent(raw.slice("wikiimg:".length));
       const url = data.imageUrls.get(path);
-      if (url) { el.setAttribute(attr, url); if (el.tagName !== "IMG" && el.getAttribute("xlink:href")) el.setAttribute("xlink:href", url); }
-      else el.remove();
+      if (url) {
+        el.setAttribute(attr, url);
+        if (tag !== "IMG" && el.getAttribute("xlink:href")) el.setAttribute("xlink:href", url);
+      } else el.remove();
     });
   }
 
@@ -719,16 +725,32 @@
   }
 
   /* ───────────────────────── self-contained HTML export ───────────────────────── */
-  function buildStandaloneHtml() {
+  async function buildStandaloneHtml() {
     if (!current) return null;
     const data = current.data;
-    // 1) replace wikiimg: with data URLs
+    // 1) replace wikiimg: with data URLs. Image bytes are cached lazily (only
+    //   when an image is first displayed), so collect every referenced image
+    //   that was never scrolled into view and inline it from the original
+    //   EPUB bytes via data.imageData (or data.imageDataUrl for Calibre books).
+    const pending = new Set();
+    data.chapters.forEach((ch) => {
+      String(ch.html || "").replace(/wikiimg:([^"'\s>]+)/g, (m, enc) => { pending.add(decodeURIComponent(enc)); return m; });
+    });
+    if (pending.size && data.imageData && typeof data.imageData.get === "function" && typeof data.imageDataUrl === "function") {
+      await Promise.all(Array.from(pending).map(async (p) => {
+        if (!data.imageData.get(p)) {
+          try { await data.imageDataUrl(p); } catch (e) { /* missing image */ }
+        }
+      }));
+    }
     const images = {};
     const chapters = data.chapters.map((ch) => {
-      let html = ch.html.replace(/wikiimg:([^"'\\s>]+)/g, (m, enc) => {
+      // NOTE: must be \s (single backslash) — previously "\\s" split on the
+      // letter "s", truncating any path containing an "s" (e.g. images%2FMap_1.jpg).
+      let html = ch.html.replace(/wikiimg:([^"'\s>]+)/g, (m, enc) => {
         const p = decodeURIComponent(enc);
         if (!(p in images)) {
-          const d = data.imageData && data.imageData.get(p);
+          const d = data.imageData && typeof data.imageData.get === "function" ? data.imageData.get(p) : "";
           images[p] = d || "";
         }
         return images[p] || "";
@@ -771,7 +793,7 @@
     if (!current) { toast("先打开一本书"); return; }
     try {
       toast("正在生成单文件离线版…", 5000);
-      const { doc, json } = buildStandaloneHtml();
+      const { doc, json } = await buildStandaloneHtml();
       // In the built single-file app, style/script are already inline. In dev mode they are not.
       const ensureInline = async (selector, attr, path) => {
         const el = doc.querySelector(selector);
