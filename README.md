@@ -21,17 +21,17 @@
 
 | 文件 | 说明 |
 |---|---|
-| [**WikiReader-1.1.0.apk**](https://github.com/xuxiaominger/wikireader/releases/download/v1.1.0/WikiReader-1.1.0.apk)（7.2 MB） | Android App（Android 7.0+，minSdk 24）；内置 New Yorker 2026-12-21、Alice、論語 + 离线转换器，支持高亮/读书笔记 |
+| [**WikiReader-1.1.1.apk**](https://github.com/xuxiaominger/wikireader/releases/download/v1.1.1/WikiReader-1.1.1.apk)（7.2 MB） | Android App（Android 7.0+，minSdk 24）；内置 New Yorker 2026-12-21、Alice、論語 + 离线转换器，支持高亮/读书笔记 |
 | [new-yorker-2026-12-21-wikireader-offline.html](dist/new-yorker-2026-12-21-wikireader-offline.html)（9.2 MB） | The New Yorker 2026-12-21：33 章 / 45 张插图，单文件离线 |
 | [alice-wikireader-offline.html](dist/alice-wikireader-offline.html) | Alice's Adventures in Wonderland：12 章 |
 | [lunyu-calibre-wikireader.html](dist/lunyu-calibre-wikireader.html) | 論語：20 章（學而第一 … 堯曰第二十） |
 | [wikireader-app.html](dist/wikireader-app.html) | 空白转换器/阅读器：打开任意 EPUB，浏览器内离线转换为维基风格长文 |
 
-APK SHA-256：`b00379eeb9b3751fab398e8f95e3a4c5955e424e39ebd4698c4902e9e313945f`
+APK SHA-256：`170bc3c421831fb141840d6fcf8f4ee76883b5afefef19c4ac5a051ab04739d0`
 
 ## Android App 怎么用
 
-1. 手机浏览器打开 [Release 页](https://github.com/xuxiaominger/wikireader/releases/tag/v1.1.0)，下载 `WikiReader-1.1.0.apk`；已装过 1.0.x 可直接覆盖升级（同一签名）。
+1. 手机浏览器打开 [Release 页](https://github.com/xuxiaominger/wikireader/releases/tag/v1.1.1)，下载 `WikiReader-1.1.1.apk`；已装过 1.0.x 可直接覆盖升级（同一签名）。
    允许「安装未知来源应用」后安装（小米等机型需在弹窗点「继续安装」）。
 2. 打开 App，首页直接列出三本内置书：**The New Yorker · 2026-12-21**、**Alice's Adventures in Wonderland**、**論語**，点开即读。
 3. 点 **📂 Choose an EPUB → convert & read** 从手机文件管理器选一本 `.epub`（系统 `ACTION_OPEN_DOCUMENT`），
@@ -49,6 +49,7 @@ APK SHA-256：`b00379eeb9b3751fab398e8f95e3a4c5955e424e39ebd4698c4902e9e313945f`
 ## 黄色高亮 · 读书笔记 · Obsidian Web Card
 
 1. 在正文里**选中一段文字**，浮出工具条：**🟨 高亮** 或 **📝 写笔记**（高亮 + 立刻写笔记）。也可以跨段选。
+   **Mac 快捷方式：按住 ⌘ Cmd 用鼠标拖选正文，松开鼠标即自动黄色高亮**（不弹工具条、不打断阅读；Windows/Linux 用 Ctrl 拖选）；点已有高亮仍会打开笔记。
 2. 点击已高亮的黄色文字 → 打开**读书笔记抽屉**（右上角 **Notes**，手机右下角 📝 按钮，或 Tools → Reading notes & highlights）：
    按章节列出每处高亮（原文摘录）、你的笔记、日期；可编辑、删除、点击摘录跳回正文。
 3. 笔记保存在浏览器 localStorage（按书分开，换书不串）；**Download self-contained HTML / Save offline HTML** 会把笔记与高亮一起写进离线 HTML
@@ -153,6 +154,12 @@ wiki-reader/
 - 实测：用户导出的《The Narrow Corridor》（56 章 / 187 目录项）原本 50 张图里 49 张 `src` 为空；修复后重新导出 48.3 MB，
   断网 Chrome 中 51 张图（含封面）全部 `naturalWidth > 0`、0 页面错误、0 非本地请求。已替换 `~/Downloads/The Narrow Corridor-wikireader-offline.html`。
 - 内置三本离线书与 Android APK 均已用新阅读器壳重建；Android 版本升至 **1.0.1**（versionCode 2，同签名可直接覆盖 1.0.0）。
+
+### 2027-01-01 — 1.1.1：⌘ Cmd 拖选自动高亮
+
+- 在正文里按住 **⌘ Cmd** 用鼠标拖选，松开鼠标立即变黄色高亮（跨段也行；在正文外松开也算）。不再需要先松手再点工具条。
+- 普通拖选仍只弹工具条（🟨 高亮 / 📝 写笔记）；⌘+点击已有高亮照旧打开笔记；重复拖选已有高亮不会产生重复条目。
+- 翻译后同样有效（沿用原文/译文双锚点）。三本离线书、app 与 APK 重建为 **1.1.1**（versionCode 4）。
 
 ### 2027-01-01 — 1.1.0：黄色高亮、读书笔记、Obsidian Web Card、翻译兼容
 

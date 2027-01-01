@@ -948,6 +948,8 @@
   let pendingEmbeddedNotes = null;
   let notesTimer = 0;
   let pendingHlRange = null;
+  let cmdDrag = false;           // Cmd(⌘)+drag in progress → auto-highlight on mouseup
+  let cmdClickGuard = false;     // ignore only the click that directly follows a Cmd-drag highlight
   let pristineDoc = null;
   let origDocLang = "";
 
@@ -1342,7 +1344,7 @@
       summary.textContent = notes.length ? (notes.length + " 处高亮 · " + withNote + " 条笔记 · 仅保存在本机") : "";
     }
     if (!notes.length) {
-      list.innerHTML = '<div class="wr-notes-empty">还没有高亮或笔记。<br><br>在正文里选中一段文字，点击浮出的「🟨 高亮」或「📝 写笔记」。<br><br>高亮与笔记保存在本机浏览器，并随「Download self-contained HTML」一起导出。</div>';
+      list.innerHTML = '<div class="wr-notes-empty">还没有高亮或笔记。<br><br>在正文里选中一段文字，点击浮出的「🟨 高亮」或「📝 写笔记」。<br><br>Mac 上也可以按住 <b>⌘ Cmd</b> 用鼠标拖选正文 — 松开鼠标即自动黄色高亮。<br><br>高亮与笔记保存在本机浏览器，并随「Download self-contained HTML」一起导出。</div>';
       return;
     }
     const groups = new Map();
@@ -1442,6 +1444,50 @@
     if (!cap) { hideHlToolbar(); return; }
     pendingHlRange = range.cloneRange();
     showHlToolbar(range);
+  }
+
+  /* Cmd(⌘) + mouse drag over body text: no toolbar click needed — the
+     selection becomes a yellow highlight the moment the mouse is released.
+     (macOS Cmd; Ctrl on Windows/Linux where Ctrl-drag selects text.) */
+  function isCmdAutoKey(e) {
+    if (e.metaKey) return true;
+    const mac = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || "");
+    return !mac && e.ctrlKey;
+  }
+  function cmdDragStart(e) {
+    cmdClickGuard = false;
+    if (e.button !== 0 || !isCmdAutoKey(e)) return;
+    const t = e.target;
+    if (!t || !t.closest) return;
+    if (t.closest("#notes-panel, #hl-toolbar, #modal-backdrop, .vector-header, .vector-main-menu")) return;
+    if (!t.closest("#book-content section.chapter")) return;
+    // Cmd+click on an existing yellow mark = open its note (not a drag).
+    // Leave it to the normal click handler, which opens the notes drawer.
+    if (t.closest("mark.wr-hl")) return;
+    cmdDrag = true;
+  }
+  function cmdDragEnd(e) {
+    if (!cmdDrag) return;
+    cmdDrag = false;
+    // Only a real drag that produced a non-collapsed body selection counts.
+    setTimeout(() => {
+      if (!current || !chapterEls.length) return;
+      const sel = window.getSelection();
+      if (!sel || !sel.rangeCount || sel.isCollapsed) return;
+      const an = sel.anchorNode, fn = sel.focusNode;
+      const ae = an && (an.nodeType === 1 ? an : an.parentElement);
+      if (!ae || !ae.closest || !ae.closest("#book-content section.chapter")) return;
+      const fe = fn && (fn.nodeType === 1 ? fn : fn.parentElement);
+      if (!fe || !fe.closest || !fe.closest("#book-content section.chapter")) return;
+      const range = sel.getRangeAt(0);
+      if (!range.toString().trim()) return;
+      hideHlToolbar();
+      const h = createHighlight(range, false);
+      if (h) {
+        cmdClickGuard = true;   // the trailing click must not open the note editor
+        try { sel.removeAllRanges(); } catch (err) {}
+      }
+    }, 0);
   }
 
   function applyToolbarHighlight(wantNote) {
@@ -1591,12 +1637,16 @@
     const content = $("#book-content");
     if (content) {
       content.addEventListener("click", (e) => {
+        if (cmdClickGuard) { cmdClickGuard = false; return; }   // click that ends a ⌘-drag highlight
         const m = e.target.closest ? e.target.closest("mark.wr-hl") : null;
         if (!m) return;
         const sel = window.getSelection();
         if (sel && !sel.isCollapsed && String(sel).trim()) return;
         openNotesPanel(m.getAttribute("data-wr-hl"), true);
       });
+      content.addEventListener("mousedown", cmdDragStart, true);
+      content.addEventListener("mouseup", cmdDragEnd, true);
+      window.addEventListener("mouseup", () => { if (cmdDrag) cmdDragEnd(); });   // released outside the article: still highlight
       content.addEventListener("mouseup", () => setTimeout(evalSelection, 10));
       content.addEventListener("touchend", () => setTimeout(evalSelection, 300));
     }
