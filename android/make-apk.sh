@@ -50,6 +50,6 @@ cp build/resources.apk build/app-unaligned.apk
 "$BT/zipalign" -f -p 4 build/app-unaligned.apk build/app-aligned.apk
 "$BT/apksigner" sign --ks "$KEYSTORE" --ks-key-alias "$KS_ALIAS" \
   --ks-pass "pass:$KS_PASS" --key-pass "pass:$KEY_PASS" \
-  --out build/WikiReader-1.0.1.apk build/app-aligned.apk 2>/dev/null
-"$BT/apksigner" verify --verbose build/WikiReader-1.0.1.apk 2>/dev/null | head -6
-ls -la build/WikiReader-1.0.1.apk
+  --out build/WikiReader-1.1.0.apk build/app-aligned.apk 2>/dev/null
+"$BT/apksigner" verify --verbose build/WikiReader-1.1.0.apk 2>/dev/null | head -6
+ls -la build/WikiReader-1.1.0.apk

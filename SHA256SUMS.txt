@@ -1,0 +1,5 @@
+b00379eeb9b3751fab398e8f95e3a4c5955e424e39ebd4698c4902e9e313945f  dist/WikiReader-1.1.0.apk
+5003a54732db83f2feafb1be70fd9f9ee9f8f5c3bd2c8a0a382c9d280811b320  dist/alice-wikireader-offline.html
+b68a27ec74355d354c5d634ece1cc9fa4381cd987e45eb167ec7319cc3419898  dist/lunyu-calibre-wikireader.html
+7e61c3e394a7f7ad33000df8b2df63ef8386a7995a2f0e040b8f5b9471926f0c  dist/new-yorker-2026-12-21-wikireader-offline.html
+146068259a0a686b48637135a346f7cb8cc798be8ed3debc9eadef39206e85c6  dist/wikireader-app.html

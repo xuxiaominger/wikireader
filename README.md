@@ -21,17 +21,17 @@
 
 | 文件 | 说明 |
 |---|---|
-| [**WikiReader-1.0.1.apk**](https://github.com/xuxiaominger/wikireader/releases/download/v1.0.1/WikiReader-1.0.1.apk)（7.2 MB） | Android App（Android 7.0+，minSdk 24）；内置 New Yorker 2026-12-21、Alice、論語 + 离线转换器 |
+| [**WikiReader-1.1.0.apk**](https://github.com/xuxiaominger/wikireader/releases/download/v1.1.0/WikiReader-1.1.0.apk)（7.2 MB） | Android App（Android 7.0+，minSdk 24）；内置 New Yorker 2026-12-21、Alice、論語 + 离线转换器，支持高亮/读书笔记 |
 | [new-yorker-2026-12-21-wikireader-offline.html](dist/new-yorker-2026-12-21-wikireader-offline.html)（9.2 MB） | The New Yorker 2026-12-21：33 章 / 45 张插图，单文件离线 |
 | [alice-wikireader-offline.html](dist/alice-wikireader-offline.html) | Alice's Adventures in Wonderland：12 章 |
 | [lunyu-calibre-wikireader.html](dist/lunyu-calibre-wikireader.html) | 論語：20 章（學而第一 … 堯曰第二十） |
 | [wikireader-app.html](dist/wikireader-app.html) | 空白转换器/阅读器：打开任意 EPUB，浏览器内离线转换为维基风格长文 |
 
-APK SHA-256：`91cb28f75d7cb6f84b38e41ae4aa6fcf77ade2d2f6511c31c38a1d73f8335a8e`
+APK SHA-256：`b00379eeb9b3751fab398e8f95e3a4c5955e424e39ebd4698c4902e9e313945f`
 
 ## Android App 怎么用
 
-1. 手机浏览器打开 [Release 页](https://github.com/xuxiaominger/wikireader/releases/tag/v1.0.1)，下载 `WikiReader-1.0.1.apk`；已装过 1.0.0 可直接覆盖升级（同一签名）。
+1. 手机浏览器打开 [Release 页](https://github.com/xuxiaominger/wikireader/releases/tag/v1.1.0)，下载 `WikiReader-1.1.0.apk`；已装过 1.0.x 可直接覆盖升级（同一签名）。
    允许「安装未知来源应用」后安装（小米等机型需在弹窗点「继续安装」）。
 2. 打开 App，首页直接列出三本内置书：**The New Yorker · 2026-12-21**、**Alice's Adventures in Wonderland**、**論語**，点开即读。
 3. 点 **📂 Choose an EPUB → convert & read** 从手机文件管理器选一本 `.epub`（系统 `ACTION_OPEN_DOCUMENT`），
@@ -45,6 +45,26 @@ APK SHA-256：`91cb28f75d7cb6f84b38e41ae4aa6fcf77ade2d2f6511c31c38a1d73f8335a8e`
 三栏布局（左侧自动编号 Contents + Tools、中间文章区、右侧 Appearance：Text/Width/Color）；文章区有大号衬线标题、
 `From Wikipedia, the free encyclopedia` 副标题、仿 infobox 的封面信息框；手机端折叠为单栏（汉堡菜单展开目录抽屉）。
 支持目录滚动高亮、全书搜索、阅读进度记忆、打印/存 PDF、深浅主题、字号与页宽调节。
+
+## 黄色高亮 · 读书笔记 · Obsidian Web Card
+
+1. 在正文里**选中一段文字**，浮出工具条：**🟨 高亮** 或 **📝 写笔记**（高亮 + 立刻写笔记）。也可以跨段选。
+2. 点击已高亮的黄色文字 → 打开**读书笔记抽屉**（右上角 **Notes**，手机右下角 📝 按钮，或 Tools → Reading notes & highlights）：
+   按章节列出每处高亮（原文摘录）、你的笔记、日期；可编辑、删除、点击摘录跳回正文。
+3. 笔记保存在浏览器 localStorage（按书分开，换书不串）；**Download self-contained HTML / Save offline HTML** 会把笔记与高亮一起写进离线 HTML
+   （`<script id="embedded-notes">`），换电脑/发给别人重开仍然在。
+4. 抽屉底部 **导出 Web Card Markdown**（或 Tools → Export notes as Markdown）→ 下载 `书名-wikireader-notes.md`，可直接拖进 Obsidian。
+   格式与 [obsidian-web-card](https://github.com/xuxiaominger/obsidian-web-card) 插件的 **callout** 卡片一致：
+   `> [!quote]+ 书名`、`> 原文摘录`、`> **笔记：** …`、`> — *来源：…* · 日期`，带 YAML frontmatter，按章分组。
+   可在抽屉顶部填「来源链接」（如 Gutenberg / 出版社页面），会写进 `source:` 和来源行；留空则来源写书名。
+   还有 **复制 Markdown** 按钮。
+5. **Chrome / Edge 内置网页翻译兼容**：直接右键「翻译成中文」即可，不必关闭翻译再记笔记。
+   - 高亮锚定在「段落块 + 原文片段」上（`data-wr-u` 叶块 + 原文/译文双份文本），Chrome 翻译替换文本节点后，`<mark>` 保留、高亮跟着译文走；
+     笔记、抽屉、工具条全部 `translate="no"`，**你的笔记永远不会被浏览器翻译**。
+   - 翻译**之前**做的高亮：翻译后仍高亮对应译文（实测 Alice 12 章：`White Rabbit with pink eyes` → 「粉眼睛的白兔」）；
+   - 翻译**之后**选中译文做的高亮：会按句子对齐映射回原文片段保存；刷新后 Chrome 再翻译，高亮仍落在同一处译文；
+   - 导出 Markdown 的摘录用**原文**（不因翻译变成中文），译文以「译文：…」小字显示在笔记卡片里；
+   - 从已翻译页面导出 HTML 时用启动时的原始快照重建：不会把 Google 翻译注入的 `<font>`/`<link>`/tooltip 写进文件，仍是干净的原文。
 
 ## 在 Mac / Windows 上用 Chrome
 
@@ -84,7 +104,7 @@ python3 calibre_server.py                                      # 本地网页 UI
 
 ```bash
 python3 build.py                                   # 由 index.html + src/ + vendor/ 生成 dist/wikireader-app.html
-python3 calibre_convert.py samples/pg11-images.epub dist/alice-calibre-wikireader.html
+python3 calibre_convert.py samples/pg11-images.epub dist/alice-wikireader-offline.html
 cd android && ANDROID_SDK_ROOT=~/android-sdk ./make-apk.sh   # 需要 build-tools 36、platform android-36、JDK 17+
 ```
 `android/` 是完整的 Java WebView 壳（`MainActivity.java`、manifest、图标、`make-apk.sh`：aapt2 → javac → d8 → zipalign → apksigner，不需要 Gradle）。
@@ -133,6 +153,14 @@ wiki-reader/
 - 实测：用户导出的《The Narrow Corridor》（56 章 / 187 目录项）原本 50 张图里 49 张 `src` 为空；修复后重新导出 48.3 MB，
   断网 Chrome 中 51 张图（含封面）全部 `naturalWidth > 0`、0 页面错误、0 非本地请求。已替换 `~/Downloads/The Narrow Corridor-wikireader-offline.html`。
 - 内置三本离线书与 Android APK 均已用新阅读器壳重建；Android 版本升至 **1.0.1**（versionCode 2，同签名可直接覆盖 1.0.0）。
+
+### 2027-01-01 — 1.1.0：黄色高亮、读书笔记、Obsidian Web Card、翻译兼容
+
+- 新增划词工具条（🟨 高亮 / 📝 写笔记）、黄色 `<mark>` 高亮、读书笔记抽屉（写/编辑/删除/跳转）、Notes 计数徽章、手机悬浮按钮。
+- 笔记按书存 localStorage，并随离线 HTML 导出内嵌（`embedded-notes`）；从 app 里新开 EPUB 的书同样支持。
+- 新增 Obsidian Web Card Markdown 导出（callout 格式，与 obsidian-web-card 插件生成的一致），支持来源链接、复制 Markdown。
+- Chrome 内置翻译兼容：`data-wr-u` 块锚点 + 原文/译文双份文本 + 句子对齐映射；笔记/UI `translate="no"`；导出用启动快照，清除翻译注入节点。
+- 三本离线书与 APK 重建；Android 1.1.0（versionCode 3，同签名可覆盖安装）。`dist/alice-calibre-wikireader.html` 与 1.0.1 APK 已移除（Alice 以 `alice-wikireader-offline.html` 为准）。
 
 ## 说明与限制
 

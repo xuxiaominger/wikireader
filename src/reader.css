@@ -381,3 +381,77 @@ code { font-family: var(--wiki-font-mono); background: var(--wiki-bg-subtle); pa
 .vector-menu-file:hover { text-decoration: underline; }
 .vector-menu-file:focus-within { outline: 2px solid var(--wiki-link); outline-offset: 2px; }
 .wiki-noscript { color: #d97706; font-size: 13px; margin: 8px 0; }
+
+/* ══════════════ Reading notes & yellow highlights (WikiReader 1.1) ══════════════ */
+/* Highlight marks: warm yellow in both themes; keep text colour readable. */
+.book-content mark.wr-hl {
+  background: #ffe066;
+  color: #1f2328;
+  border-radius: 2px;
+  padding: 0 .05em;
+  cursor: pointer;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.book-content mark.wr-hl:hover { background: #ffd43b; }
+.book-content mark.wr-hl.is-active { outline: 2px solid var(--wiki-accent); outline-offset: 1px; }
+.book-content mark.wr-hl.has-note { box-shadow: inset 0 -2px 0 #e67700; }
+html[data-theme="light"] .book-content mark.wr-hl { background: #ffe066; color: #1f2328; }
+.book-content mark.wr-hl.wr-flash { animation: wrFlash 1.3s ease-out; }
+@keyframes wrFlash { 0% { outline: 3px solid var(--wiki-accent); } 100% { outline: 3px solid transparent; } }
+/* Sentence-unit wrappers used for translation-safe anchors. Purely structural. */
+.book-content span.wr-u { all: unset; display: inline; }
+
+/* Badge */
+.wr-badge { display: inline-block; min-width: 16px; padding: 0 4px; margin-left: 2px; border-radius: 8px; background: var(--wiki-accent); color: #fff; font-size: 11px; line-height: 16px; text-align: center; font-weight: 600; }
+.wr-badge:empty { display: none; }
+
+/* Notes drawer */
+.wr-notes-panel { position: fixed; top: 0; right: 0; bottom: 0; width: min(420px, 100vw); z-index: 140; display: flex; flex-direction: column;
+  background: var(--wiki-bg-elevated); color: var(--wiki-text); border-left: 1px solid var(--wiki-border); box-shadow: -6px 0 24px rgba(0,0,0,.28); }
+.wr-notes-panel[hidden] { display: none; }
+.wr-notes-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 14px 16px 10px; border-bottom: 1px solid var(--wiki-border-soft); }
+.wr-notes-head b { font-size: 16px; }
+.wr-notes-summary { display: block; font-size: 12px; color: var(--wiki-text-subtle); margin-top: 2px; }
+.wr-notes-close { border: 0; background: transparent; color: var(--wiki-text); font-size: 24px; line-height: 1; cursor: pointer; padding: 0 4px; }
+.wr-notes-body { flex: 1; overflow: auto; padding: 10px 12px 16px; }
+.wr-notes-empty { color: var(--wiki-text-subtle); font-size: 13px; line-height: 1.7; padding: 10px 4px; }
+.wr-notes-group-title { font-size: 12px; font-weight: 700; color: var(--wiki-text-subtle); letter-spacing: .3px; margin: 14px 2px 6px; text-transform: none; }
+.wr-note-card { border: 1px solid var(--wiki-border-soft); border-left: 4px solid #ffe066; border-radius: 4px; background: var(--wiki-bg); padding: 10px 12px; margin: 0 0 10px; }
+.wr-note-card.is-active { border-color: var(--wiki-accent); }
+.wr-note-quote { font-family: var(--wiki-font-serif); font-size: 14px; line-height: 1.65; margin: 0 0 6px; cursor: pointer; color: var(--wiki-text); }
+.wr-note-quote:hover { text-decoration: underline; text-decoration-color: #ffe066; text-decoration-thickness: 2px; }
+.wr-note-text { font-size: 13px; line-height: 1.65; white-space: pre-wrap; color: var(--wiki-text); border-top: 1px dashed var(--wiki-border-soft); padding-top: 6px; margin-top: 6px; }
+.wr-note-text:empty { display: none; }
+.wr-note-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; font-size: 11.5px; color: var(--wiki-text-faint); }
+.wr-note-actions { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.wr-note-actions button { border: 1px solid var(--wiki-border); background: transparent; color: var(--wiki-link); font-size: 11.5px; padding: 2px 7px; border-radius: 3px; cursor: pointer; }
+.wr-note-actions button:hover { background: var(--wiki-bg-subtle); }
+.wr-note-edit textarea { width: 100%; min-height: 64px; margin-top: 6px; background: var(--wiki-bg-elevated); color: var(--wiki-text); border: 1px solid var(--wiki-border); border-radius: 3px; padding: 6px 8px; font: inherit; font-size: 13px; resize: vertical; }
+.wr-notes-foot { display: flex; gap: 8px; flex-wrap: wrap; padding: 10px 14px; border-top: 1px solid var(--wiki-border-soft); }
+.wr-notes-foot .wiki-button { font-size: 12.5px; padding: 7px 12px; }
+
+/* Selection toolbar */
+.wr-hl-toolbar { position: absolute; z-index: 110; display: flex; gap: 4px; padding: 4px; background: var(--wiki-bg-elevated); border: 1px solid var(--wiki-border); border-radius: 6px; box-shadow: var(--wiki-shadow); }
+.wr-hl-toolbar[hidden] { display: none; }
+.wr-hl-btn { border: 1px solid transparent; background: transparent; color: var(--wiki-text); font-size: 13px; padding: 5px 10px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+.wr-hl-btn:hover { background: var(--wiki-bg-subtle); border-color: var(--wiki-border); }
+
+/* Mobile floating notes button */
+.wr-notes-fab { display: none; }
+@media (max-width: 900px) {
+  .wr-notes-fab { display: inline-flex; align-items: center; gap: 4px; position: fixed; right: 14px; bottom: 18px; z-index: 95; border: 1px solid var(--wiki-button-border); background: var(--wiki-bg-elevated); color: var(--wiki-text); border-radius: 22px; padding: 8px 14px; font-size: 13px; box-shadow: var(--wiki-shadow); cursor: pointer; }
+  .wr-notes-fab[hidden] { display: none; }
+  #btn-notes-sticky { display: none; }
+  .wr-notes-panel { width: 100vw; }
+  .vector-header-end #btn-notes-top { display: none; }
+}
+@media print {
+  .wr-notes-panel, .wr-hl-toolbar, .wr-notes-fab, .wr-badge { display: none !important; }
+  .book-content mark.wr-hl { background: #fff3a3 !important; color: #000 !important; }
+}
+
+.wr-src-row { display: flex; gap: 6px; padding: 8px 14px; border-bottom: 1px solid var(--wiki-border-soft); }
+.wr-src-row input { flex: 1; min-width: 0; background: var(--wiki-bg); color: var(--wiki-text); border: 1px solid var(--wiki-border); border-radius: 3px; padding: 4px 8px; font-size: 12px; }
+.wr-src-row button { border: 1px solid var(--wiki-border); background: var(--wiki-bg-subtle); color: var(--wiki-link); border-radius: 3px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
+.wr-note-tr { font-size: 12px; color: var(--wiki-text-subtle); border-left: 2px solid var(--wiki-border); padding: 2px 0 2px 8px; margin: 6px 0 0; }

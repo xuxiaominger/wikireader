@@ -36,6 +36,7 @@
   <div class="vector-header-end">
     <a class="vector-user-link" href="#" id="btn-toc-top">Contents</a>
     <a class="vector-user-link" href="#" id="btn-library-top">Library</a>
+    <a class="vector-user-link notranslate" href="#" id="btn-notes-top" translate="no">Notes <span class="wr-badge" id="notes-count"></span></a>
     <a class="vector-user-link" href="#" id="btn-theme-top">Dark</a>
   </div>
 </header>
@@ -53,6 +54,7 @@
     <a href="#" class="vector-action" id="btn-edit">Edit</a>
     <a href="#" class="vector-action" id="btn-history">View history</a>
     <a href="#" class="vector-action" id="btn-bookmark">Bookmark</a>
+    <a href="#" class="vector-action" id="btn-notes-sticky" translate="no">Notes</a>
   </div>
 </div>
 
@@ -68,6 +70,8 @@
         <li><a href="#" id="menu-demo">Load sample book</a></li>
         <li><a href="#" id="menu-download">Download self-contained HTML</a></li>
         <li><a href="#" id="menu-print">Print / Save as PDF</a></li>
+        <li><a href="#" id="menu-notes" translate="no">🟨 Reading notes &amp; highlights</a></li>
+        <li><a href="#" id="menu-export-md" translate="no">📝 Export notes as Markdown (Web Card)</a></li>
       </ul>
     </div>
     <div class="vector-menu-block">
@@ -202,6 +206,28 @@
     <div class="vector-footer-links"><a href="#" id="footer-top">Back to top</a> · <span id="footer-book">No book loaded</span></div>
   </div>
 </footer>
+
+<!-- ══════════════ 读书笔记抽屉 / 划词工具条 / 移动端按钮 ══════════════ -->
+<aside class="wr-notes-panel notranslate" id="notes-panel" translate="no" aria-label="读书笔记" hidden>
+  <div class="wr-notes-head">
+    <div><b>读书笔记</b><span class="wr-notes-summary" id="notes-summary"></span></div>
+    <button type="button" class="wr-notes-close" id="notes-close" aria-label="关闭读书笔记">×</button>
+  </div>
+  <div class="wr-src-row" title="导出 Web Card 时作为「来源」链接；留空则只写书名">
+    <input type="text" id="notes-src-url" translate="no" placeholder="来源链接（可选）：https://…" spellcheck="false">
+    <button type="button" id="notes-src-save">保存</button>
+  </div>
+  <div class="wr-notes-body" id="notes-list"></div>
+  <div class="wr-notes-foot">
+    <button type="button" class="wiki-button wiki-button-primary" id="notes-export-md">导出 Web Card Markdown</button>
+    <button type="button" class="wiki-button" id="notes-copy-md">复制 Markdown</button>
+  </div>
+</aside>
+<div class="wr-hl-toolbar" id="hl-toolbar" translate="no" role="toolbar" aria-label="高亮操作" hidden>
+  <button type="button" class="wr-hl-btn" id="hl-btn-mark" title="黄色高亮">🟨 高亮</button>
+  <button type="button" class="wr-hl-btn" id="hl-btn-note" title="高亮并写笔记">📝 写笔记</button>
+</div>
+<button type="button" class="wr-notes-fab" id="btn-notes-fab" translate="no" aria-label="打开读书笔记">📝 <span>笔记</span> <span class="wr-badge" id="notes-fab-count"></span></button>
 
 <input type="file" id="bookmark-import" accept=".json,application/json" hidden>
 <div class="wiki-drop-overlay" id="drop-overlay" hidden><div>Drop EPUB to open</div></div>

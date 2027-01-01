@@ -532,6 +532,7 @@
       if (opts.embedded) window.scrollTo(0, 0);
     });
     current.posKey = posKey;
+    initNotes();
   }
 
   function numberToc(entries) {
@@ -763,8 +764,17 @@
       calibre: !!data.calibre,
     };
     const json = JSON.stringify(embedded).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
-    // 2) clone the current document (in the built dist/index.html CSS+JS are inline)
-    const doc = document.documentElement.cloneNode(true);
+    // 2) clone the page. Prefer the untouched snapshot taken at boot: Chrome's
+    // built-in page translation rewrites text nodes and injects <font>/<link>/
+    // tooltip nodes into the live DOM, and none of that belongs in an export.
+    const doc = (pristineDoc ? pristineDoc.cloneNode(true) : document.documentElement.cloneNode(true));
+    // strip any Google-Translate leftovers (defensive: also covers old exports)
+    doc.querySelectorAll("#goog-gt-tt, .skiptranslate, iframe.goog-te-banner-frame, iframe[id^='goog'], #goog-gt-vt, .goog-te-balloon-frame").forEach((n) => n.remove());
+    doc.querySelectorAll("head link[href*='translate_http'], head link[href*='translate.googleapis']").forEach((n) => n.remove());
+    doc.querySelectorAll("font[dir='auto']").forEach((f) => { const pn = f.parentNode; if (!pn) return; while (f.firstChild) pn.insertBefore(f.firstChild, f); pn.removeChild(f); });
+    doc.querySelectorAll("html .translated-ltr, html .translated-rtl").forEach((n) => n.classList.remove("translated-ltr", "translated-rtl"));
+    doc.classList.remove("translated-ltr", "translated-rtl");
+    if (origDocLang) doc.setAttribute("lang", origDocLang);
     // reset dynamic bits
     const q = (s) => doc.querySelector(s);
     q("#book-content").innerHTML = "";
@@ -785,6 +795,13 @@
     const builtin = q("#welcome-builtin");
     if (builtin) builtin.remove();
     q("title").textContent = data.meta.title + " — WikiReader";
+    // notes drawer / toolbar state must not leak into the exported page
+    const np = q("#notes-panel"); if (np) np.setAttribute("hidden", "");
+    const nl = q("#notes-list"); if (nl) nl.innerHTML = "";
+    const tb = q("#hl-toolbar"); if (tb) tb.setAttribute("hidden", "");
+    const nc = q("#notes-count"); if (nc) nc.textContent = "";
+    const nf = q("#notes-fab-count"); if (nf) nf.textContent = "";
+    const ns = q("#notes-summary"); if (ns) ns.textContent = "";
     // ensure the inlined assets exist (dist build); if not, inline them from fetch
     return { doc, json };
   }
@@ -813,13 +830,21 @@
         await ensureInline('script[src*="reader.js"]', "src");
         await ensureInline('script[src*="jszip"]', "src");
       } catch (e) { /* file:// fetch not allowed — dist build is already inline */ }
-      // Remove the old embedded book if any
-      doc.querySelectorAll("#embedded-book").forEach((n) => n.remove());
+      // Remove the old embedded book / notes if any
+      doc.querySelectorAll("#embedded-book, #embedded-notes").forEach((n) => n.remove());
       const script = doc.ownerDocument.createElement("script");
       script.id = "embedded-book";
       script.type = "application/json";
       script.textContent = json;
       doc.querySelector("body").appendChild(script);
+      // snapshot of highlights & notes (current book only)
+      if (notes.length) {
+        const ns = doc.ownerDocument.createElement("script");
+        ns.id = "embedded-notes";
+        ns.type = "application/json";
+        ns.textContent = JSON.stringify(notes).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+        doc.querySelector("body").appendChild(ns);
+      }
       // The inline app script must run after the embedded JSON. In dist it is before it;
       // the app boots on DOMContentLoaded (which fires after the whole document is parsed), so it is fine.
       const html = "<!DOCTYPE html>\n" + doc.outerHTML;
@@ -851,6 +876,11 @@
       imageUrls, imageData,
       calibre: !!payload.calibre,
     };
+    // Notes/highlights embedded by a previous "Download self-contained HTML"
+    try {
+      const ne = document.getElementById("embedded-notes");
+      if (ne) { const arr = JSON.parse(ne.textContent || "[]"); if (Array.isArray(arr)) pendingEmbeddedNotes = arr; }
+    } catch (e) { console.warn("embedded notes invalid", e); }
     // If chapters still carry wikiimg: (should not), strip them
     data.chapters.forEach((ch) => {
       ch.html = ch.html.replace(/src="wikiimg:[^"]*"/g, 'src=""');
@@ -899,11 +929,745 @@
     }));
   }
 
+  /* ───────────────────────── reading notes & yellow highlights ─────────────────────────
+     Highlights are anchored in a translation-independent way. Every leaf block
+     (p / li / heading / …) gets a stable data-wr-u index which survives Chrome's
+     built-in page translation (it rewrites text nodes, but keeps element
+     attributes and any <mark> wrapper). A highlight stores, for each covered
+     block, a character range plus the text the reader saw; when the page gets
+     translated we learn the translated wording (seg.tr) from the surviving
+     <mark> so the highlight can be re-anchored after reload / re-translation. */
+  let notes = [];
+  let notesKey = "";
+  let notesUnits = [];
+  let notesOrig = [];
+  let notesObserver = null;
+  let notesRootObserver = null;
+  let notesMuting = false;
+  let notesEditingId = null;
+  let pendingEmbeddedNotes = null;
+  let notesTimer = 0;
+  let pendingHlRange = null;
+  let pristineDoc = null;
+  let origDocLang = "";
+
+  const BLOCK_SEL = "p,h1,h2,h3,h4,h5,h6,li,blockquote,td,th,dd,dt,figcaption,pre,div,section,article,aside,header,footer,nav,figure,ul,ol,table,tr,dl,address,main";
+
+  function notesBookKey() {
+    if (!current) return "notes:none";
+    const d = current.data || {}, m = d.meta || {};
+    const sig = [m.title || "", m.author || "", (d.chapters || []).length, String(d.fileName || "").replace(/\.[^.]+$/, "")].join("|");
+    return "notes:" + hashString(sig);
+  }
+  function saveNotes() { if (notesKey) store.set(notesKey, notes); }
+  function notesSourceUrl() {
+    const saved = notesKey ? store.get(notesKey + ":source", "") : "";
+    if (saved) return String(saved);
+    const ms = current && current.data && current.data.meta ? String(current.data.meta.source || "") : "";
+    return /^https?:\/\//i.test(ms) ? ms : "";
+  }
+  function setNotesSourceUrl(v) {
+    if (!notesKey) return;
+    v = String(v || "").trim();
+    if (v && !/^https?:\/\//i.test(v)) { toast("来源链接需要以 http:// 或 https:// 开头"); return; }
+    if (v) store.set(notesKey + ":source", v); else store.del(notesKey + ":source");
+    toast(v ? "已保存来源链接" : "已清空来源链接");
+  }
+  function findNote(id) { for (const h of notes) if (h.id === id) return h; return null; }
+
+  function quietNotes(fn) {
+    notesMuting = true;
+    try { return fn(); }
+    finally {
+      try { if (notesObserver) notesObserver.takeRecords(); } catch (e) {}
+      try { if (notesRootObserver) notesRootObserver.takeRecords(); } catch (e) {}
+      notesMuting = false;
+    }
+  }
+
+  function annotateUnits() {
+    notesUnits = [];
+    notesOrig = [];
+    chapterEls.forEach((sec) => {
+      const blocks = Array.from(sec.querySelectorAll(BLOCK_SEL)).filter((el) => {
+        const txt = el.textContent;
+        if (!txt || !txt.trim()) return false;
+        if (!el.querySelector(BLOCK_SEL)) return true;
+        // mixed content (direct text + nested blocks): still make it a unit
+        return Array.from(el.childNodes).some((n) => n.nodeType === 3 && n.data.trim());
+      });
+      blocks.forEach((el, i) => el.setAttribute("data-wr-u", String(i)));
+      notesUnits.push(blocks);
+      notesOrig.push(blocks.map((el) => el.textContent || ""));
+    });
+  }
+
+  function unwrapMark(m) {
+    const parent = m.parentNode;
+    if (!parent) return;
+    while (m.firstChild) parent.insertBefore(m.firstChild, m);
+    parent.removeChild(m);
+  }
+  function clearMarks() { $$("#book-content mark.wr-hl").forEach(unwrapMark); }
+
+  function rangeFromOffsets(unit, start, end) {
+    const w = document.createTreeWalker(unit, NodeFilter.SHOW_TEXT);
+    let pos = 0, n, sr = null, er = null;
+    while ((n = w.nextNode())) {
+      const len = n.data.length;
+      if (!sr && start < pos + len) sr = [n, start - pos];
+      if (!er && end <= pos + len) { er = [n, end - pos]; break; }
+      pos += len;
+    }
+    if (!sr || !er) return null;
+    const r = document.createRange();
+    try {
+      r.setStart(sr[0], clamp(sr[1], 0, sr[0].data.length));
+      r.setEnd(er[0], clamp(er[1], 0, er[0].data.length));
+    } catch (e) { return null; }
+    if (r.collapsed) return null;
+    return r;
+  }
+
+  function wrapRange(range, hid, segIdx) {
+    const root = range.commonAncestorContainer;
+    const scope = root.nodeType === 3 ? root.parentNode : root;
+    if (!scope) return;
+    const w = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+    const items = [];
+    let n;
+    while ((n = w.nextNode())) {
+      let inter = false;
+      try { inter = range.intersectsNode(n); } catch (e) { inter = false; }
+      if (!inter) continue;
+      const s = n === range.startContainer ? range.startOffset : 0;
+      const e = n === range.endContainer ? range.endOffset : n.data.length;
+      if (e > s) items.push({ node: n, s: s, e: e });
+    }
+    for (let i = items.length - 1; i >= 0; i--) {
+      const it = items[i];
+      if (!it.node.isConnected) continue;
+      if (it.node.parentElement && it.node.parentElement.closest("mark.wr-hl")) continue;
+      const r = document.createRange();
+      try { r.setStart(it.node, it.s); r.setEnd(it.node, it.e); } catch (e) { continue; }
+      const m = document.createElement("mark");
+      m.className = "wr-hl";
+      m.setAttribute("data-wr-hl", hid);
+      m.setAttribute("data-wr-seg", String(segIdx));
+      try { r.surroundContents(m); } catch (e) { /* range crosses nodes: skip this piece */ }
+    }
+  }
+
+
+  /* Map a translated-text range back to the original wording. Sentence
+     boundaries are aligned first (Chrome translates sentence by sentence), then
+     character proportion inside the aligned sentence; the result is snapped to
+     English word boundaries so the marked span stays a meaningful phrase. */
+  function sentSpans(str) {
+    const out = []; const re = /[.!?…。！？]+["'”’)\]]*\s*/g; let m, last = 0;
+    while ((m = re.exec(str))) {
+      const end = m.index + m[0].length;
+      if (end <= last) continue;
+      out.push([last, end]); last = end;
+    }
+    if (last < str.length) out.push([last, str.length]);
+    return out.length ? out : [[0, str.length]];
+  }
+  function mapToOriginal(orig, text, s, e) {
+    if (!orig || !orig.length) return [s, e];
+    if (orig === text) return [s, e];
+    const ts = sentSpans(text), os = sentSpans(orig);
+    let a = -1, b = -1;
+    if (ts.length === os.length && ts.length > 1) {
+      for (let i = 0; i < ts.length; i++) {
+        if (a < 0 && s < ts[i][1]) a = i;
+        if (e > ts[i][0]) b = i;
+      }
+      if (a >= 0 && b >= a) {
+        const ts0 = ts[a], os0 = os[a], ts1 = ts[b], os1 = os[b];
+        const f = (x, t0, t1) => (x - t0[0]) / Math.max(1, t0[1] - t0[0]);
+        const oa = Math.floor(os0[0] + f(s, ts0, ts1) * (os0[1] - os0[0]));
+        const ob = Math.ceil(os1[0] + f(e, ts1, ts1) * (os1[1] - os1[0]));
+        return wordSnap(orig, oa, ob);
+      }
+    }
+    const ratio = orig.length / Math.max(1, text.length);
+    return wordSnap(orig, Math.round(s * ratio), Math.round(e * ratio));
+  }
+  function wordSnap(orig, os, oe) {
+    os = clamp(os, 0, Math.max(0, orig.length - 1));
+    oe = clamp(oe, os + 1, orig.length);
+    const isW = (ch) => ch && /[A-Za-z0-9\u00C0-\u024F]/.test(ch);
+    if (os > 0 && isW(orig[os]) && isW(orig[os - 1])) {
+      let k = os; while (k > 0 && isW(orig[k - 1])) k--;
+      os = k;
+    }
+    if (oe < orig.length && isW(orig[oe - 1]) && isW(orig[oe])) {
+      let k = oe; while (k < orig.length && isW(orig[k])) k++;
+      oe = k;
+    }
+    if (oe <= os) oe = Math.min(orig.length, os + 1);
+    return [os, oe];
+  }
+
+  function resolveSegRange(h, seg) {
+    const units = notesUnits[h.chapterIndex] || [];
+    const unit = units[seg.u];
+    if (!unit || !unit.isConnected) return null;
+    const cur = unit.textContent || "";
+    if (!cur) return null;
+    const origArr = notesOrig[h.chapterIndex] || [];
+    const isTranslated = origArr[seg.u] != null && origArr[seg.u] !== cur;
+    const exp = seg.len ? (seg.s / seg.len) * cur.length : seg.s;
+    const locate = (needle) => {
+      if (!needle) return -1;
+      let from = 0, at, best = -1, bestD = Infinity;
+      while ((at = cur.indexOf(needle, from)) >= 0) {
+        const d = Math.abs(at - exp);
+        if (d < bestD) { bestD = d; best = at; }
+        from = at + Math.max(1, needle.length);
+      }
+      return best;
+    };
+    // Prefer the wording that matches the language currently in the DOM:
+    //  - original text (quote) before translation, translated text (tr) after it.
+    //  - a highlight created while translated only knows its translated wording
+    //    (quote is empty) and is painted once the page is translated again.
+    let at = -1, len = 0;
+    const order = isTranslated ? [seg.tr, seg.quote] : [seg.quote, seg.tr];
+    for (const needle of order) {
+      if (!needle) continue;
+      at = locate(needle);
+      if (at >= 0) { len = needle.length; break; }
+    }
+    let s, e;
+    if (at >= 0) { s = at; e = at + len; }
+    else {
+      if (!seg.len) return null;
+      // A highlight created while the page was translated only knows the
+      // translated wording. If the page is currently untranslated, fall back
+      // to a proportional range in the original block (approximate) instead
+      // of losing the highlight; as soon as the page is translated again the
+      // exact "tr" wording is found above and the exact range is restored.
+      const scale = cur.length / seg.len;
+      s = Math.round(seg.s * scale); e = Math.round(seg.e * scale);
+      if (e <= s) e = Math.min(cur.length, s + 1);
+    }
+    s = clamp(s, 0, cur.length); e = clamp(e, 0, cur.length);
+    if (e <= s) return null;
+    return rangeFromOffsets(unit, s, e);
+  }
+
+  function paintHighlight(h) {
+    if (!h || !Array.isArray(h.segs)) return;
+    for (let i = 0; i < h.segs.length; i++) {
+      const range = resolveSegRange(h, h.segs[i]);
+      if (range) wrapRange(range, h.id, i);
+    }
+  }
+
+  function harvestMarks() {
+    const groups = new Map();
+    $$("#book-content mark.wr-hl").forEach((m) => {
+      const hid = m.getAttribute("data-wr-hl");
+      const si = Number(m.getAttribute("data-wr-seg") || 0);
+      const key = hid + "\u0000" + si;
+      if (!groups.has(key)) groups.set(key, { hid: hid, si: si, text: "" });
+      groups.get(key).text += m.textContent;
+    });
+    let changed = false;
+    groups.forEach((g) => {
+      const h = findNote(g.hid);
+      if (!h) return;
+      const seg = h.segs[g.si];
+      if (!seg) return;
+      const txt = g.text;
+      if (!txt || txt === seg.quote || txt === seg.tr) return;
+      // only learn "tr" while the block is actually showing translated text
+      const origArr = notesOrig[h.chapterIndex] || [];
+      const unit = (notesUnits[h.chapterIndex] || [])[g.si] || null;
+      const unitText = unit ? (unit.textContent || "") : "";
+      const translatedNow = origArr[g.si] != null && origArr[g.si] !== unitText;
+      if (translatedNow) { seg.tr = txt; changed = true; }
+    });
+    if (changed) saveNotes();
+  }
+
+  function paintAll() {
+    harvestMarks();
+    clearMarks();
+    notes.forEach((h) => paintHighlight(h));
+    harvestMarks();
+  }
+
+  function scheduleNotesSync(delay) {
+    clearTimeout(notesTimer);
+    notesTimer = setTimeout(() => {
+      if (!current || notesMuting) return;
+      try { quietNotes(() => { harvestMarks(); ensurePainted(); }); }
+      catch (e) { console.warn("notes sync", e); }
+    }, delay || 380);
+  }
+
+  function ensurePainted() {
+    const have = new Set();
+    $$("#book-content mark.wr-hl").forEach((m) => have.add(m.getAttribute("data-wr-hl")));
+    notes.forEach((h) => { if (!have.has(h.id)) paintHighlight(h); });
+  }
+
+  /* capture a DOM selection range as translation-independent highlight data */
+  function captureSelection(range) {
+    if (!range) return null;
+    try {
+      const secOf = (node) => {
+        const el = node.nodeType === 1 ? node : node.parentElement;
+        return el && el.closest ? el.closest("section.chapter") : null;
+      };
+      const sc = secOf(range.startContainer), ec = secOf(range.endContainer);
+      if (!sc || sc !== ec) return null;
+      const ci = chapterEls.indexOf(sc);
+      if (ci < 0) return null;
+      const raw = String(range.toString() || "");
+      if (!raw.trim()) return null;
+      const units = notesUnits[ci] || [];
+      if (!units.length) return null;
+      const w = document.createTreeWalker(sc, NodeFilter.SHOW_TEXT);
+      const byUnit = new Map();
+      let n;
+      while ((n = w.nextNode())) {
+        let inter = false;
+        try { inter = range.intersectsNode(n); } catch (e) { inter = false; }
+        if (!inter) continue;
+        let s = 0, e = n.data.length;
+        if (n === range.startContainer) s = range.startOffset;
+        if (n === range.endContainer) e = range.endOffset;
+        if (e <= s) continue;
+        const pel = n.parentElement;
+        if (!pel) continue;
+        const unit = pel.closest("[data-wr-u]");
+        if (!unit || !sc.contains(unit)) continue;
+        const ui = Number(unit.getAttribute("data-wr-u"));
+        const rr = document.createRange();
+        rr.setStart(unit, 0); rr.setEnd(n, s);
+        const startOff = rr.toString().length;
+        const item = byUnit.get(ui) || { s: Infinity, e: -Infinity };
+        item.s = Math.min(item.s, startOff);
+        item.e = Math.max(item.e, startOff + (e - s));
+        byUnit.set(ui, item);
+      }
+      if (!byUnit.size) return null;
+      const segs = [];
+      Array.from(byUnit.keys()).sort((a, b) => a - b).forEach((ui) => {
+        const unit = units[ui];
+        const text = unit.textContent || "";
+        const it = byUnit.get(ui);
+        const s = clamp(it.s, 0, text.length), e = clamp(it.e, 0, text.length);
+        if (e <= s) return;
+        const origArr = notesOrig[ci] || [];
+        const orig = origArr[ui];
+        const translated = orig != null && orig !== text;
+        let quote;
+        if (translated) {
+          // The reader selected translated words. Remember them as "tr", and
+          // map the selection back to the original wording (sentence-aligned,
+          // word-snapped) so the highlight is anchored to the source text. On
+          // reload the page shows the original, we re-mark that span, and
+          // Chrome's own translation of the marked span shows it translated
+          // again. Chrome keeps <mark> while translating.
+          const mm = mapToOriginal(orig, text, s, e);
+          quote = orig.slice(mm[0], mm[1]);
+        } else {
+          quote = text.slice(s, e);
+        }
+        segs.push({ u: ui, s: s, e: e, len: text.length, quote: quote, tr: translated ? text.slice(s, e) : "" });
+      });
+      if (!segs.length) return null;
+      const quote = raw.replace(/\s+/g, " ").trim();
+      return { chapterIndex: ci, chapterId: sc.id || "", segs: segs, quote: quote, lang: document.documentElement.lang || "" };
+    } catch (err) { console.warn("captureSelection", err); return null; }
+  }
+
+  function createHighlight(range, wantNote) {
+    const cap = captureSelection(range);
+    if (!cap) { toast("请先在正文里选中一段文字"); return null; }
+    let overlap = false;
+    $$("#book-content mark.wr-hl").forEach((m) => { if (!overlap && range.intersectsNode(m)) overlap = true; });
+    if (overlap) { toast("这段文字已经有高亮了 — 点击黄色文字可写笔记或删除"); return null; }
+    const now = Date.now();
+    const h = {
+      id: "h" + now.toString(36) + Math.random().toString(36).slice(2, 6),
+      chapterIndex: cap.chapterIndex, chapterId: cap.chapterId,
+      segs: cap.segs, quote: cap.quote, lang: cap.lang, note: "",
+      createdAt: now, updatedAt: now,
+    };
+    notes.push(h);
+    saveNotes();
+    quietNotes(() => { paintHighlight(h); harvestMarks(); });
+    renderNotesPanel();
+    updateNotesBadges();
+    if (wantNote) openNotesPanel(h.id, true);
+    else toast("已高亮 · 点击黄色文字可写笔记");
+    return h;
+  }
+
+  function updateNotesBadges() {
+    const n = notes.length ? String(notes.length) : "";
+    for (const id of ["#notes-count", "#notes-fab-count"]) { const el = $(id); if (el) el.textContent = n; }
+  }
+
+  function noteCardHtml(h) {
+    const editing = notesEditingId === h.id;
+    const date = mdDate(h.createdAt);
+    let inner = '<p class="wr-note-quote" data-goto="' + esc(h.id) + '" title="点击跳转到正文">' + esc(h.quote) + "</p>";
+    const trText = (h.segs || []).map((sg) => sg.tr || "").join("").replace(/\s+/g, " ").trim();
+    if (trText && trText !== String(h.quote || "").replace(/\s+/g, " ").trim()) inner += '<div class="wr-note-tr">译文：' + esc(trText) + "</div>";
+    if (editing) {
+      inner += '<div class="wr-note-edit"><textarea id="note-edit-' + esc(h.id) + '" placeholder="写下你的想法…">' + esc(h.note || "") + "</textarea>" +
+        '<div class="wr-note-actions"><button type="button" data-save="' + esc(h.id) + '">保存</button><button type="button" data-cancel="' + esc(h.id) + '">取消</button></div></div>';
+    } else {
+      if (h.note) inner += '<div class="wr-note-text">' + esc(h.note) + "</div>";
+      inner += '<div class="wr-note-meta"><span>' + esc(date) + (h.updatedAt && h.updatedAt !== h.createdAt ? " · 已编辑" : "") + '</span><span class="wr-note-actions">' +
+        '<button type="button" data-edit="' + esc(h.id) + '">' + (h.note ? "编辑" : "写笔记") + '</button>' +
+        '<button type="button" data-del="' + esc(h.id) + '">删除</button></span></div>';
+    }
+    return '<div class="wr-note-card' + (editing ? " is-active" : "") + '" data-note="' + esc(h.id) + '">' + inner + "</div>";
+  }
+
+  function renderNotesPanel() {
+    const list = $("#notes-list");
+    if (!list) return;
+    const summary = $("#notes-summary");
+    if (summary) {
+      const withNote = notes.filter((h) => h.note && h.note.trim()).length;
+      summary.textContent = notes.length ? (notes.length + " 处高亮 · " + withNote + " 条笔记 · 仅保存在本机") : "";
+    }
+    if (!notes.length) {
+      list.innerHTML = '<div class="wr-notes-empty">还没有高亮或笔记。<br><br>在正文里选中一段文字，点击浮出的「🟨 高亮」或「📝 写笔记」。<br><br>高亮与笔记保存在本机浏览器，并随「Download self-contained HTML」一起导出。</div>';
+      return;
+    }
+    const groups = new Map();
+    notes.forEach((h) => {
+      const k = Number(h.chapterIndex) || 0;
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(h);
+    });
+    let html = "";
+    Array.from(groups.keys()).sort((a, b) => a - b).forEach((ci) => {
+      const ch = (current.data.chapters || [])[ci] || {};
+      html += '<div class="wr-notes-group-title">' + esc(ch.title || ("Chapter " + (ci + 1))) + "</div>";
+      groups.get(ci).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)).forEach((h) => { html += noteCardHtml(h); });
+    });
+    list.innerHTML = html;
+  }
+
+  function openNotesPanel(focusId, edit) {
+    const p = $("#notes-panel");
+    if (!p) return;
+    notesEditingId = edit ? (focusId || notesEditingId) : null;
+    p.hidden = false;
+    renderNotesPanel();
+    if (focusId) {
+      const card = p.querySelector('[data-note="' + focusId + '"]');
+      if (card) { try { card.scrollIntoView({ block: "nearest" }); } catch (e) {} }
+      const ta = p.querySelector("textarea");
+      if (ta) { ta.focus(); try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch (e) {} }
+    }
+  }
+  function closeNotesPanel() { const p = $("#notes-panel"); if (p) p.hidden = true; notesEditingId = null; }
+  function toggleNotesPanel() { const p = $("#notes-panel"); if (p && p.hidden) openNotesPanel(); else closeNotesPanel(); }
+
+  function saveNoteText(id, text) {
+    const h = findNote(id);
+    if (!h) return;
+    h.note = String(text == null ? "" : text).replace(/^\s+|\s+$/g, "");
+    h.updatedAt = Date.now();
+    notesEditingId = null;
+    saveNotes();
+    renderNotesPanel();
+    toast(h.note ? "笔记已保存" : "已清空笔记文字");
+  }
+
+  function deleteNote(id) {
+    const i = notes.findIndex((x) => x.id === id);
+    if (i < 0) return;
+    notes.splice(i, 1);
+    saveNotes();
+    quietNotes(() => { $$('#book-content mark.wr-hl[data-wr-hl="' + id + '"]').forEach(unwrapMark); });
+    if (notesEditingId === id) notesEditingId = null;
+    renderNotesPanel();
+    updateNotesBadges();
+    toast("已删除这处高亮与笔记");
+  }
+
+  function jumpToHighlight(id) {
+    const marks = $$('#book-content mark.wr-hl[data-wr-hl="' + id + '"]');
+    if (!marks.length) { toast("找不到这处高亮的正文位置"); return; }
+    if (window.innerWidth <= 900) closeNotesPanel();
+    const y = marks[0].getBoundingClientRect().top + window.scrollY - window.innerHeight * 0.35;
+    window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
+    marks.forEach((x) => x.classList.add("is-active"));
+    setTimeout(() => marks.forEach((x) => x.classList.remove("is-active")), 2200);
+  }
+
+  function showHlToolbar(range) {
+    const tb = $("#hl-toolbar");
+    if (!tb) return;
+    const r = range.getBoundingClientRect();
+    if (!r || (r.width === 0 && r.height === 0)) { hideHlToolbar(); return; }
+    tb.hidden = false;
+    const w = tb.offsetWidth || 180, h = tb.offsetHeight || 36;
+    let left = r.left + r.width / 2 - w / 2;
+    let top = r.top - h - 8;
+    if (top < 8) top = r.bottom + 8;
+    left = clamp(left, 8, Math.max(8, window.innerWidth - w - 8));
+    top = clamp(top, 8, Math.max(8, window.innerHeight - h - 8));
+    tb.style.left = Math.round(left) + "px";
+    tb.style.top = Math.round(top) + "px";
+  }
+  function hideHlToolbar() {
+    const tb = $("#hl-toolbar");
+    if (tb) tb.hidden = true;
+    pendingHlRange = null;
+  }
+
+  function evalSelection() {
+    if (!current || !chapterEls.length) return;
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount || sel.isCollapsed) { hideHlToolbar(); return; }
+    const an = sel.anchorNode;
+    const ae = an && (an.nodeType === 1 ? an : an.parentElement);
+    if (ae && ae.closest && ae.closest("#hl-toolbar")) return;
+    const range = sel.getRangeAt(0);
+    const cap = captureSelection(range);
+    if (!cap) { hideHlToolbar(); return; }
+    pendingHlRange = range.cloneRange();
+    showHlToolbar(range);
+  }
+
+  function applyToolbarHighlight(wantNote) {
+    const range = pendingHlRange ? pendingHlRange.cloneRange() : null;
+    hideHlToolbar();
+    if (!range) { toast("请先选中一段文字"); return; }
+    const h = createHighlight(range, wantNote);
+    if (h) { try { const s = window.getSelection(); if (s) s.removeAllRanges(); } catch (e) {} }
+  }
+
+  /* ── Obsidian Web Card Markdown (callout format of the obsidian-web-card plugin) ── */
+  function mdDate(ts) {
+    const d = new Date(ts || Date.now());
+    const p = (n) => String(n).padStart(2, "0");
+    return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+  }
+  function mdYaml(s) {
+    return '"' + String(s == null ? "" : s).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r?\n/g, " ") + '"';
+  }
+  function mdSafe(s) {
+    return String(s == null ? "" : s).replace(/\[/g, "\\[").replace(/\]/g, "\\]").replace(/\(/g, "\\(").replace(/\)/g, "\\)").replace(/\n{3,}/g, "\n\n").trim();
+  }
+  function mdQuoteLines(s) { return String(s).split(/\r?\n/).map((l) => "> " + l).join("\n"); }
+
+  /* The quote written to Obsidian: always the original-language wording. A
+     highlight made while the page was translated only knows the translated
+     words (h.quote); its segs.quote holds the mapped original span. */
+  function noteOriginalQuote(h) {
+    const q = (h.segs || []).map((sg) => sg.quote || "").join("");
+    if (q && q.trim()) return q.replace(/\s+/g, " ").trim();
+    return String(h.quote || "").replace(/\s+/g, " ").trim();
+  }
+
+  function notesToMarkdown() {
+    if (!current) return "";
+    const d = current.data || {}, meta = d.meta || {};
+    const title = meta.title || "读书笔记";
+    const today = mdDate(Date.now());
+    let out = "---\n";
+    out += "title: " + mdYaml(title + " — 读书笔记") + "\n";
+    out += "book: " + mdYaml(title) + "\n";
+    if (meta.author) out += "author: " + mdYaml(meta.author) + "\n";
+    const srcUrl = notesSourceUrl();
+    if (srcUrl) out += "source: " + mdYaml(srcUrl) + "\n";
+    out += "date: " + today + "\n";
+    out += "tags:\n  - WikiReader\n  - 读书笔记\n";
+    out += "---\n\n";
+    out += "# " + title + " · 读书笔记\n\n";
+    out += "*WikiReader 导出 · " + notes.length + " 张 Web Card · " + today + "*\n\n";
+    const byChapter = new Map();
+    notes.forEach((h) => {
+      const k = Number(h.chapterIndex) || 0;
+      if (!byChapter.has(k)) byChapter.set(k, []);
+      byChapter.get(k).push(h);
+    });
+    Array.from(byChapter.keys()).sort((a, b) => a - b).forEach((ci) => {
+      const ch = (d.chapters || [])[ci] || {};
+      out += "## " + (ch.title || ("Chapter " + (ci + 1))) + "\n\n";
+      byChapter.get(ci).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)).forEach((h) => {
+        out += "> [!quote]+ " + title + "\n";
+        out += mdQuoteLines(mdSafe(noteOriginalQuote(h))) + "\n";
+        if (h.note && h.note.trim()) {
+          out += ">\n";
+          out += mdQuoteLines("**笔记：** " + h.note.trim()) + "\n";
+        }
+        out += ">\n";
+        let link = title;
+        if (srcUrl) {
+          let disp = srcUrl;
+          try { const u = new URL(srcUrl); let p = u.pathname + u.search; if (p.length > 25) p = p.slice(0, 22) + "…"; disp = u.hostname + p; } catch (e) {}
+          link = "[" + disp + "](" + srcUrl + ")";
+        }
+        out += "> — *来源：" + link + "*  ·  " + mdDate(h.createdAt) + "\n\n";
+      });
+    });
+    return out;
+  }
+
+  function exportNotesMarkdown() {
+    if (!current) { toast("先打开一本书"); return; }
+    if (!notes.length) { toast("还没有可导出的高亮或笔记"); return; }
+    const md = notesToMarkdown();
+    const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+    const name = (data_title(current.data.meta.title) || "book") + "-wikireader-notes.md";
+    if (downloadBlob(blob, name) === true) return;
+    toast("已导出 Obsidian Web Card 笔记：" + name + "（" + notes.length + " 张卡片）", 5000);
+  }
+
+  async function copyNotesMarkdown() {
+    if (!current || !notes.length) { toast("还没有可复制的笔记"); return; }
+    const md = notesToMarkdown();
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(md); toast("已复制 Markdown — 可直接粘贴进 Obsidian"); return; }
+    } catch (e) { /* fall through */ }
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = md; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove();
+      toast("已复制 Markdown — 可直接粘贴进 Obsidian");
+    } catch (e) { toast("复制失败：" + (e && e.message ? e.message : e)); }
+  }
+
+  function wireNotes() {
+    const bind = (sel, fn) => { const el = $(sel); if (el) el.addEventListener("click", (e) => { e.preventDefault(); fn(e); }); };
+    bind("#btn-notes-top", () => toggleNotesPanel());
+    bind("#btn-notes-sticky", () => toggleNotesPanel());
+    bind("#btn-notes-fab", () => toggleNotesPanel());
+    bind("#menu-notes", () => openNotesPanel());
+    bind("#menu-export-md", () => exportNotesMarkdown());
+    bind("#notes-close", () => closeNotesPanel());
+    bind("#notes-export-md", () => exportNotesMarkdown());
+    bind("#notes-copy-md", () => copyNotesMarkdown());
+    bind("#notes-src-save", () => { const inp = $("#notes-src-url"); setNotesSourceUrl(inp ? inp.value : ""); });
+    const srcInput = $("#notes-src-url");
+    if (srcInput) srcInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); setNotesSourceUrl(srcInput.value); } });
+    for (const id of ["#hl-btn-mark", "#hl-btn-note"]) {
+      const b = $(id); if (!b) continue;
+      b.addEventListener("mousedown", (e) => e.preventDefault());
+      b.addEventListener("touchstart", (e) => e.preventDefault(), { passive: false });
+      b.addEventListener("click", () => applyToolbarHighlight(id === "#hl-btn-note"));
+    }
+    const list = $("#notes-list");
+    if (list) {
+      list.addEventListener("click", (e) => {
+        const b = e.target.closest ? e.target.closest("button") : null;
+        if (b) {
+          if (b.hasAttribute("data-edit")) {
+            notesEditingId = b.getAttribute("data-edit"); renderNotesPanel();
+            const ta = $("#notes-list textarea"); if (ta) { ta.focus(); try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch (err) {} }
+            return;
+          }
+          if (b.hasAttribute("data-save")) { const ta = $("#notes-list textarea"); saveNoteText(b.getAttribute("data-save"), ta ? ta.value : ""); return; }
+          if (b.hasAttribute("data-cancel")) { notesEditingId = null; renderNotesPanel(); return; }
+          if (b.hasAttribute("data-del")) { deleteNote(b.getAttribute("data-del")); return; }
+        }
+        const q = e.target.closest ? e.target.closest("[data-goto]") : null;
+        if (q) jumpToHighlight(q.getAttribute("data-goto"));
+      });
+      list.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && e.target.tagName === "TEXTAREA") {
+          e.preventDefault();
+          const card = e.target.closest("[data-note]");
+          if (card) saveNoteText(card.getAttribute("data-note"), e.target.value);
+        }
+      });
+    }
+    const content = $("#book-content");
+    if (content) {
+      content.addEventListener("click", (e) => {
+        const m = e.target.closest ? e.target.closest("mark.wr-hl") : null;
+        if (!m) return;
+        const sel = window.getSelection();
+        if (sel && !sel.isCollapsed && String(sel).trim()) return;
+        openNotesPanel(m.getAttribute("data-wr-hl"), true);
+      });
+      content.addEventListener("mouseup", () => setTimeout(evalSelection, 10));
+      content.addEventListener("touchend", () => setTimeout(evalSelection, 300));
+    }
+    document.addEventListener("keyup", (e) => { if (e.shiftKey) setTimeout(evalSelection, 10); });
+    window.addEventListener("scroll", () => { const tb = $("#hl-toolbar"); if (tb && !tb.hidden && pendingHlRange) showHlToolbar(pendingHlRange); }, { passive: true });
+    window.addEventListener("resize", () => hideHlToolbar());
+    document.addEventListener("mousedown", (e) => {
+      const tb = $("#hl-toolbar");
+      if (tb && !tb.hidden && !(e.target.closest && (e.target.closest("#hl-toolbar") || e.target.closest("#book-content")))) hideHlToolbar();
+    });
+  }
+
+  function initNotes() {
+    if (notesObserver) { notesObserver.disconnect(); notesObserver = null; }
+    if (notesRootObserver) { notesRootObserver.disconnect(); notesRootObserver = null; }
+    notesEditingId = null;
+    pendingHlRange = null;
+    notesOrig = [];
+    if (!current) { notes = []; notesKey = ""; return; }
+    notesKey = notesBookKey();
+    const saved = store.get(notesKey, null);
+    const embedded = Array.isArray(pendingEmbeddedNotes) ? pendingEmbeddedNotes : null;
+    pendingEmbeddedNotes = null;
+    if (Array.isArray(saved) && embedded) {
+      // merge by id; the newer copy wins (an exported HTML carries a snapshot
+      // of the notes, the browser storage may hold newer edits)
+      const byId = new Map();
+      saved.forEach((h) => { if (h && h.id) byId.set(h.id, h); });
+      embedded.forEach((h) => {
+        if (!h || !h.id) return;
+        const old = byId.get(h.id);
+        if (!old || (h.updatedAt || 0) > (old.updatedAt || 0)) byId.set(h.id, h);
+      });
+      notes = Array.from(byId.values());
+    } else if (Array.isArray(saved)) notes = saved;
+    else if (embedded) notes = embedded;
+    else notes = [];
+    notes = notes.filter((h) => h && typeof h.id === "string" && Array.isArray(h.segs) && h.segs.length).map((h) => {
+      h.chapterIndex = Number(h.chapterIndex) || 0;
+      h.quote = String(h.quote || "");
+      h.note = String(h.note || "");
+      h.createdAt = h.createdAt || Date.now();
+      h.updatedAt = h.updatedAt || h.createdAt;
+      h.segs = h.segs.filter((s) => s && Number.isFinite(Number(s.u))).map((s) => ({
+        u: Number(s.u), s: Number(s.s) || 0, e: Number(s.e) || 0, len: Number(s.len) || 0,
+        quote: String(s.quote || ""), tr: String(s.tr || ""),
+      }));
+      return h;
+    }).filter((h) => h.segs.length);
+    if (!Array.isArray(saved) && notes.length) saveNotes();
+    annotateUnits();
+    quietNotes(() => { paintAll(); });
+    renderNotesPanel();
+    updateNotesBadges();
+    const srcInput = $("#notes-src-url");
+    if (srcInput) srcInput.value = notesSourceUrl();
+    const content = $("#book-content");
+    if (content) {
+      notesObserver = new MutationObserver(() => { if (!notesMuting) scheduleNotesSync(380); });
+      notesObserver.observe(content, { subtree: true, childList: true, characterData: true });
+    }
+    notesRootObserver = new MutationObserver(() => { if (!notesMuting) scheduleNotesSync(380); });
+    notesRootObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "lang"] });
+  }
+
   /* ───────────────────────── UI wiring ───────────────────────── */
   function closeMobileSidebar() { $(".mw-page-container").classList.remove("sidebar-open"); $("#btn-menu").setAttribute("aria-expanded", "false"); }
 
   function wire() {
     applyPrefs();
+    wireNotes();
     // appearance controls (two copies)
     for (const id of ["#font-size-group", "#font-size-group-2"]) $$(id + " button").forEach((b) => b.addEventListener("click", () => setPref("font", b.dataset.size)));
     for (const id of ["#width-group", "#width-group-2"]) $$(id + " button").forEach((b) => b.addEventListener("click", () => setPref("width", b.dataset.width)));
@@ -972,7 +1736,7 @@
     document.addEventListener("click", (e) => { if (!e.target.closest(".vector-search-box")) $("#search-results").hidden = true; });
     // keyboard shortcuts
     window.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") { closeModal(); $("#search-results").hidden = true; closeMobileSidebar(); $("#toc-panel").hidden = true; return; }
+      if (e.key === "Escape") { closeModal(); $("#search-results").hidden = true; closeMobileSidebar(); $("#toc-panel").hidden = true; hideHlToolbar(); closeNotesPanel(); return; }
       const tag = (e.target && e.target.tagName) || "";
       if (tag === "INPUT" || tag === "TEXTAREA") return;
       if (e.key === "/") { e.preventDefault(); si.focus(); }
@@ -997,6 +1761,10 @@
 
   /* ───────────────────────── boot ───────────────────────── */
   async function boot() {
+    // Keep an untouched copy of the static page: Chrome's built-in page
+    // translation rewrites text nodes and injects <font>/<link>/tooltip nodes,
+    // so standalone exports are built from this pristine clone instead.
+    try { origDocLang = document.documentElement.getAttribute("lang") || ""; pristineDoc = document.documentElement.cloneNode(true); } catch (e) { pristineDoc = null; }
     wire();
     if (loadEmbedded()) return;
     // EPUB handed to the Android app via "Open with / 打开方式" arrives as
